@@ -164,8 +164,9 @@
 
 /* 空状態（意図された空）: 白面を上下のヘアラインで区切る。
    r3 是正: 上下パディングは .vd-state と同じ値に詰め、余白は塊の外に寄せる。 */
+/* 第3周 PDCA（AD）: 生成りの面に白い箱が1つだけ浮いていた。白面をやめ、上下の罫線だけで組む。 */
 .vendors-page .vd-empty {
-  background: var(--white);
+  background: transparent;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   padding: clamp(26px, 4vw, 40px) 0;

@@ -293,10 +293,10 @@ export default function PhotoGuidePage() {
             </div>
 
             <div className="tip-splits">
-              {TIP_SPLITS.map((t, i) => (
+              {TIP_SPLITS.map((t) => (
                 <Reveal
                   as="div"
-                  className={i % 2 === 1 ? "media-split media-split--rev tip-split" : "media-split tip-split"}
+                  className="media-split tip-split"
                   key={t.h}
                 >
                   <div className="tip-photo">

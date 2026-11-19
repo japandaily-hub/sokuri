@@ -193,16 +193,23 @@
   flex-direction: column;
   gap: clamp(28px, 4vw, 48px);
 }
+/* 第3周 PDCA（AD #2）: 良い例・悪い例の2枚に続けて大判の写真が3枚並び、案内ページとして写真が重かった。
+   補足の3組は写真を脇役に下げる（PC は 30:70、スマホは幅 56% の小さな正方形で本文の上）。 */
 .tip-split {
-  --ms-img: 44fr;
-  --ms-txt: 56fr;
+  --ms-img: 30fr;
+  --ms-txt: 70fr;
   align-items: center;
   gap: clamp(24px, 3.5vw, 44px);
 }
+/* 第3周 PDCA（AD）: 左右交互だと文章と写真の間に約380pxの空きができ、組みがばらけた。
+   補足の3組は交互をやめ、写真を左 30% にそろえる（page.tsx 側で --rev を外した）。 */
 /* 2カラムのときだけ。859px 以下は .sp-bleed（負マージンで額の内側いっぱい）が幅を持つため触らない */
 @media (min-width: 860px) {
   .tip-photo > .img-frame { width: 100%; max-width: none; }
   .tip-splits { gap: clamp(48px, 6vw, 72px); }
+}
+@media (max-width: 859px) {
+  .tip-photo > .img-frame.sp-bleed { width: 56%; margin-inline: 0; }
 }
 .tip-copy { min-width: 0; }
 .tip-copy h4 { font-family: var(--head); font-size: clamp(17px, 2.2vw, 21px); font-weight: 700; color: var(--ink); margin-bottom: 10px; }
@@ -210,7 +217,7 @@
    461px の正方形画像の隣で「幅は広いのに背が低い」塊になり、上下の空きが実際より大きく見えた
    （ラウンド6 指摘 4/8）。文字の塊の縦横比を画像側に近づけるための折り返し幅
    （実測: 1行の長さが 26em を超える 02 だけ 3 行になり 140px → 169px）。 */
-.tip-copy p { font-size: 15px; color: var(--body); line-height: 1.95; max-width: 26em; }
+.tip-copy p { font-size: 15px; color: var(--body); line-height: 1.95; max-width: 560px; }
 /* 具体例の1行（ラウンド6 指摘 8）。書式は §2 手順の .shoot-step-body .tip と同一にして、
    ページ内で「例示は青の縦罫の小さな行」という同じ記号で読ませる。
    .tip-num（01/02/03）は廃止（指摘 11: 手順章と同じ番号書式で読み分けができない）。 */

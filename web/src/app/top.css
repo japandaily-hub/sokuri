@@ -88,6 +88,9 @@
 @media (max-width:560px){
   .tp-who table{min-width:0;font-size:15px;}
   .tp-who th,.tp-who td{padding:12px 10px;}
+  /* 第3周 PDCA（AD #5・田中 #4）: 390px で「見え／る」「入札／中」と語の途中で折れていた。
+     値の列は折り返さず、1列目（情報の名前）だけを折り返させる。 */
+  .tp-who thead th:not(:first-child),.tp-who td{white-space:nowrap;padding-left:8px;padding-right:8px;}
   .tp-who caption{padding:16px 10px 4px;}
   .tp-who thead th{font-size:15px;}
   .tp-who__note{padding:12px 10px 16px;}

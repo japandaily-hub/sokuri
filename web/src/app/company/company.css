@@ -14,6 +14,12 @@
    素材 1920x1088 の縦 0〜76% を 21:9 で切り出す（座布団は縦 86% より下）。SP も 21:9 のまま。 */
 /* 詳細度 0,2,1 で katazuke.css の .kdz-photo--strip img（SP は 16:9）より必ず強くする（読み込み順に依存させない） */
 .kdz-photo.co-hero-photo img { aspect-ratio: 21 / 9; object-position: 50% 0%; }
+/* 第3周 PDCA（AD #6）: PC 幅では何もない壁が画面いっぱいに広がっていた。高さの上限を 360px に。
+   上寄せのままだと壁と障子だけになるため 55% に下げ、座卓・湯のみ・畳を残す
+   （70% まで下げると左下に青い座布団が入る。1280px 実測）。 */
+@media (min-width: 860px) {
+  .kdz-photo.co-hero-photo img { max-height: 360px; object-position: 50% 55%; }
+}
 
 /* ---------- 本文ラッパ ---------- */
 .about-wrap {
@@ -158,12 +164,19 @@
 .co-vendor a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
 
 /* 表の直下に置く開示請求の導線（/legal に既出の事実の案内のみ。新しい事実は書かない） */
+/* 第3周 PDCA（田中 #2）: 表の下の小さな補足だと「請求すれば開示」が初見で目に入らなかった。
+   白地＋罫線の枠にまとめ、本文色で読ませる（文言は変えない）。 */
 .about-section .about-disclose {
-  margin-top: 14px;
+  margin-top: 18px;
+  padding: 16px 20px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius);
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.85;
-  color: var(--body-soft);
+  color: var(--body);
 }
 .about-section .about-disclose a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
 
@@ -218,11 +231,14 @@
     .value-card > p:not(.value-fact) { min-height: 5.6em; }
   }
 }
+/* 第3周 PDCA（AD #3）: 写真を外したあと白い面の端に文字が接していた。白面をやめ、
+   ほかの区画と同じ罫線組み（上に 1px の罫）にする。 */
 .value-card {
-  background: var(--white);
+  background: transparent;
   border-radius: 0;
   border: 0;
-  padding: 0;
+  border-top: 1px solid var(--line);
+  padding: 16px 0 0;
   min-width: 0;
 }
 .value-card strong {

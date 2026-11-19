@@ -29,7 +29,9 @@ const COMPANY_ROWS: { th: string; td: React.ReactNode }[] = [
   { th: "所在地", td: "神奈川県横浜市" },
   /* ラウンド5 指摘（14）: 連絡先が gmail のアドレス1行だけだと「メールしか窓口がない」に見え、
      知らない業者を家に呼ぶ判断をする面で不安が最大化する。既存の窓口（/contact のフォーム）を
-     同じセルに並記する。返信までの日数などの新しい約束は書かない（実績・運用条件は未確定）。 */
+     同じセルに並記する。
+     第3周 PDCA（田中 #3）: 返信の目安「通常3営業日以内」は /legal・/contact・/faq に既出の
+     運用条件なので、ここにも同じ文言で並べる（新しい約束ではない）。 */
   {
     th: "お問い合わせ",
     td: (
@@ -38,6 +40,7 @@ const COMPANY_ROWS: { th: string; td: React.ReactNode }[] = [
         <span className="company-table__or">
           または<Link href="/contact">お問い合わせフォーム</Link>
         </span>
+        <span className="company-table__or">通常3営業日以内にご返信します。</span>
       </>
     ),
   },

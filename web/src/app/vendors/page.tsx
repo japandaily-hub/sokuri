@@ -71,7 +71,8 @@ function VendorStaticInfo({ showSample }: { showSample: boolean }) {
           {/* r5 #33: 掲載0件の説明を読み終えた業者の次の一手を、ページ末尾の小さな
               テキストリンクからこの位置の通常ボタンへ移す（末尾の .vd-join は削除）。 */}
           <p className="vd-sample-cta">
-            <Link href="/business" className="btn btn-primary">
+            {/* 第3周 PDCA（AD）: 空状態の「出品する」と同じ強さの藍ボタンが2つ並んでいた。主導線は出品なので、こちらは枠線ボタンに下げる */}
+            <Link href="/business" className="btn btn-ghost">
               業者登録の詳細を見る
             </Link>
           </p>
