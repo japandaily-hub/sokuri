@@ -186,22 +186,45 @@
 .case-persona { display: flex; align-items: center; gap: 10px; }
 .case-persona-info .attr { font-family: var(--ui); font-size: 15px; color: var(--body-soft); margin-top: 2px; }
 
-/* R4_BRIEF E.1: DOM 順は 条件（.case-facts）→ ラベル → 金額。
-   金額は 32px → 24px。架空の買取額を、点数・社数・日数（実際に体験できる「流れ」）より
-   大きく見せない（トップで金額を出さない判断と同じ根拠を /examples にも及ぼす）。 */
-.case-facts {
+/* R4_BRIEF E.1: DOM 順は 流れ（.case-flow）→ ラベル → 打消し → 金額。
+   架空の買取額を、点数・社数・日数（実際に体験できる「流れ」）より大きく見せない
+   （トップで金額を出さない判断と同じ根拠を /examples にも及ぼす）。 */
+/* p4（田中さん）: 「すべて架空なのに金額が大きい」。流れ（点数→社数→日数）を手順として
+   主役にし、数字は 22px、金額は 18px に下げて流れより小さくする。 */
+.case-flow {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
   font-family: var(--ui);
   font-size: 15px;
   font-weight: 600;
+  color: var(--body);
+  line-height: 1.6;
+}
+.case-flow li { white-space: nowrap; }
+.case-flow li + li::before {
+  /* 区切りの矢印は装飾。代替テキスト空で読み上げから外す（順序は ol が伝える） */
+  content: "→" / "";
+  color: var(--body-soft);
+  font-weight: 400;
+  margin: 0 10px;
+}
+.case-flow b {
+  font-family: var(--head);
+  font-size: 22px;
+  font-weight: 700;
   color: var(--ink);
-  letter-spacing: .02em;
-  margin-bottom: 12px;
-  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  margin-right: 2px;
 }
 .case-amount-label { font-family: var(--ui); font-size: 15px; font-weight: 600; color: var(--body-soft); margin-bottom: 4px; }
 .case-amount {
   font-family: var(--head);
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--ink);
   line-height: 1.2;
@@ -209,8 +232,10 @@
 /* ラウンド6 指摘（3/8・High）: 「¥148,000円」の二重表記を「148,000円」に統一した（page.tsx 側）。
    数字は <b> で括るが明朝 400 に戻す（正典「明朝のウェイトは 400/600 のみ」）。
    tabular-nums で 6 カードの桁位置を揃える。 */
-.case-amount b { font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
-.case-amount span { font-family: var(--ui); font-size: 15px; font-weight: 600; color: var(--body-soft); margin-left: 2px; }
+/* p4（AD）: 18px に下げた金額が本文の太字に埋もれた。数字は流れ（.case-flow b）と同じ見出し書体の
+   700・等幅数字にし、「円」は 13px に落として数字を立たせる */
+.case-amount b { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.case-amount span { font-family: var(--ui); font-size: 13px; font-weight: 600; color: var(--body-soft); margin-left: 2px; }
 /* カード内の打消し表示は 1 本だけ（ラウンド6 指摘 7/13）。金額の「手前」に置き、
    強調表示（¥ の 24px）より先に読ませる（指摘 18）。
    級数・色は 12.5px / --body のまま据え置く: 12px・--body-soft まで落とすと打消しが
@@ -220,7 +245,7 @@
   font-size: 15px;
   color: var(--body);
   line-height: 1.8;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   max-width: 34em;
 }
 
@@ -406,4 +431,20 @@
   /* 旧「.stats-bar-inner{gap:16px 10px}」は削除。640px 以下は 1 列のヘアライン定義リスト
      （gap:0＋padding＋border-top）になったため、ここで gap を戻すと罫と行間が二重になる。 */
   .cases-cta-actions .btn { width: 100%; }
+}
+
+/* p4（AD）: 560px 以下では流れが2行に割れ、2行目が矢印から始まって組みが崩れて見えた。
+   3段の縦並びにし、矢印は段の間に「↓」で置く */
+@media (max-width: 560px) {
+  .case-flow { flex-direction: column; align-items: flex-start; gap: 0; }
+  .case-flow li + li::before {
+    content: "↓" / "";
+    display: block;
+    /* p4（AD）: 矢印は 14px、数字（2桁・22px 約 24px 幅）の中心の下に置く */
+    width: 24px;
+    text-align: center;
+    font-size: 14px;
+    margin: 2px 0;
+    line-height: 1.4;
+  }
 }

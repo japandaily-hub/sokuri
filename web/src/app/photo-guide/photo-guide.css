@@ -100,8 +100,43 @@
 .compare-card { min-width: 0; }
 /* 良い例・悪い例の写真は 4:3 に切り、幅を 8 割に絞って表示の高さを従来（1:1）の約 6 割にする */
 .compare-photo { aspect-ratio: 4/3; width: 80%; margin-inline: auto; }
-/* 悪い例は撮り方の差（暗い・見切れ）が伝わる範囲で、明るさを良い例にそろえる（わざと暗く見せない） */
-.compare-photo--bad img { filter: brightness(1.15); }
+/* p4: 避けたい例は写真をやめ、良い例の写真と同じ 4:3・幅 8 割の枠に文字で並べる */
+.compare-avoid {
+  aspect-ratio: 4/3;
+  width: 80%;
+  margin-inline: auto;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(18px, 4vw, 44px);
+}
+.compare-avoid__head {
+  font-family: var(--head);
+  font-weight: 700;
+  font-size: clamp(16px, 1.8vw, 19px);
+  color: var(--ink);
+  margin: 0 0 clamp(10px, 1.6vw, 18px);
+}
+.compare-avoid ul { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(6px, 1vw, 12px); }
+.compare-avoid li {
+  position: relative;
+  padding-left: 22px;
+  font-size: clamp(15px, 1.4vw, 17px);
+  line-height: 1.6;
+  color: var(--body);
+}
+.compare-avoid li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: .8em;
+  width: 9px;
+  height: 1px;
+  background: var(--body-soft);
+}
 /* 2枚のキャプションは行数が 1行／2行で割れるため、min-height で脚の高さを固定し
    良い例・避けたい例の下端をそろえる（バッジ列は auto、文は残り幅） */
 .compare-label {
@@ -350,4 +385,10 @@
   .merit-bar-inner { gap: 12px 14px; }
   .cat-guide-grid { grid-template-columns: 1fr; }
   .guide-section-num { width: 38px; height: 38px; font-size: 16px; }
+}
+
+/* 4:3 固定のままだと 320px 幅で4項目が収まらず枠からあふれた（実測 168px に対し中身 197px）。
+   狭い幅では比率を外し、中身の高さで枠を伸ばす */
+@media (max-width: 400px) {
+  .compare-avoid { aspect-ratio: auto; }
 }

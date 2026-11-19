@@ -206,21 +206,22 @@ export default function PhotoGuidePage() {
               </figure>
 
               <figure className="compare-card">
-                <Reveal as="figure" variant="zoom" className="img-frame compare-photo compare-photo--bad">
-                  <img
-                    src="/img/v2/pg-bad.webp"
-                    width={800}
-                    height={800}
-                    alt="暗い部屋で、洗濯物や箱が重なり、ソファが右端で見切れている"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </Reveal>
+                {/* p4（美咲さん）: 避けたい例の写真は「わざと悪く作った」感じが残った。写真をやめ、
+                    良い例の写真と同じ枠の中に、避けたい撮り方を文字で並べる */}
+                <div className="compare-avoid">
+                  <p className="compare-avoid__head">こう撮ると伝わりにくい</p>
+                  <ul>
+                    <li>1枚に複数の品物を詰め込む</li>
+                    <li>暗い場所で撮る</li>
+                    <li>品物の端が枠から切れている</li>
+                    <li>手前に別の物が重なっている</li>
+                  </ul>
+                </div>
                 <figcaption className="compare-label">
                   <span className="compare-label-badge is-bad">
                     <span aria-hidden="true">△</span>避けたい例
                   </span>
-                  <p>複数の品物を1枚に詰め込み、暗くて重なっていて何があるか分からない。</p>
+                  <p>何が写っているか分かりにくく、業者が品物を判断しにくくなります。</p>
                 </figcaption>
               </figure>
             </div>

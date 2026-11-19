@@ -117,11 +117,13 @@ function CaseCard({ c, index }: { c: CaseItem; index: number }) {
         </div>
 
         <div className="case-amount-box">
-          {/* R4_BRIEF E.1: 「量と流れ」を金額より先に読ませる（金額を主役にしない）。
-              金額は 24px に落とし、この行より大きくならないようにしてある */}
-          <div className="case-facts">
-            {c.bidCount}社が入札 ／ {c.count}点をまとめて出品 ／ {c.days}日で成約
-          </div>
+          {/* R4_BRIEF E.1／p4（田中さん）: 架空の金額より「流れ」を先に・大きく読ませる。
+              出品→入札→成約の時系列で並べ、数字（22px）は金額（.case-amount 18px）より大きい字で出す */}
+          <ol className="case-flow" aria-label="このケースの流れ">
+            <li><b>{c.count}点</b>をまとめて出品</li>
+            <li><b>{c.bidCount}社</b>が入札</li>
+            <li><b>{c.days}日</b>で成約</li>
+          </ol>
           <div className="case-amount-label">買取額の例（架空のモデルケース）</div>
           {/* ラウンド6 指摘（7/13/18）: 1カードに ※ が3本（金額注記・セリフ注記・ページ冒頭の
               注記）あり、6件で計19本の小活字が本文より面積を占めていた。カード内の打消しは

@@ -170,7 +170,14 @@
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   padding: clamp(26px, 4vw, 40px) 0;
-  text-align: center;
+  text-align: left;
+}
+.vendors-page .vd-empty-text {
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--body);
+  margin: 0;
+  max-width: 560px;
 }
 .vendors-page .vd-empty-title {
   font-family: var(--head);
@@ -188,10 +195,10 @@
 .vendors-page .vd-empty-cta {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 16px;
   /* 見出しとボタンの間は、旧 .vd-empty-note が持っていた停止点ぶんを余白で受ける */
-  margin-top: 28px;
+  margin-top: 24px;
 }
 
 /* 掲載時に表示する項目（R4 C.3）

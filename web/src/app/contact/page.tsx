@@ -52,6 +52,9 @@ function ContactPageContent() {
      から口コミ ID を読み取る。無関係な subject（開示請求等）は無視する。 */
   const searchParams = useSearchParams();
   const reportedReviewId = parseReviewReportSubject(searchParams.get("subject"));
+  /* 会社概要・特商法表記の「開示請求はこちら」から来た場合だけ、種別を開示請求で選んだ状態にする。
+     値は DISCLOSURE_CATEGORY との完全一致のみ受け付け、それ以外のクエリ値は無視する。 */
+  const presetDisclosure = searchParams.get("category") === DISCLOSURE_CATEGORY;
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -298,7 +301,7 @@ function ContactPageContent() {
                       <select
                         id="category"
                         name="category"
-                        defaultValue={reportedReviewId ? "other" : ""}
+                        defaultValue={reportedReviewId ? "other" : presetDisclosure ? DISCLOSURE_CATEGORY : ""}
                         className={errors.category ? "has-error" : undefined}
                         onChange={() => clearError("category")}
                       >

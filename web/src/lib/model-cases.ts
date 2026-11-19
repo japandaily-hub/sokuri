@@ -12,7 +12,8 @@
 export type CaseItem = {
   id: number;
   tag: string;
-  /** ケースの説明（例「60代女性・東京都練馬区のケース」）。仮名・人物アイコンは使わない（実在の利用者に見せない） */
+  /** ケースの説明（例「60代・東京都のケース」）。仮名・人物アイコンは使わない（実在の利用者に見せない）。
+   *  ペルソナ第4周（美咲さん）: 性別・市区町村まで出すと架空でも実在の体験談に見えたため、年代と都県までに留める */
   persona: string;
   amount: number;
   bidCount: number;
@@ -34,15 +35,16 @@ export type CaseItem = {
  *  稼働直前・登録業者0・対応4都県の段階で 11社・9社の入札は業者側に「9社に負ける市場」と読まれ、
  *  /business の「過度な値引き競争ではない」という説明と矛盾する。「複数業者が競う」は3社でも成立する。
  *  id:5 だけ 4 のまま（point 内の「4社の入札」と一致させる。数値と本文は必ず揃える）。
- *  金額・日数・点数は変更しない（ここが /`・`/examples` の単一の正本）。 */
+ *  ペルソナ第4周（田中さん）: 6件すべて3日以内の成約で「うますぎる話」に見えた。日数を2〜7日に散らし、
+ *  id:2 は入札2社にした（入札が少ないケースも示す）。金額・点数は変更しない（ここが /・/examples の単一の正本）。 */
 export const CASES: CaseItem[] = [
   {
     id: 1,
     tag: "実家整理",
-    persona: "60代女性・東京都練馬区のケース",
+    persona: "60代・東京都のケース",
     amount: 148000,
     bidCount: 5,
-    days: 2,
+    days: 5,
     cats: ["家電・PC", "家具", "ブランド品", "時計", "カメラ"],
     count: 32,
     point:
@@ -54,9 +56,9 @@ export const CASES: CaseItem[] = [
   {
     id: 2,
     tag: "引越し",
-    persona: "30代男性・東京都渋谷区のケース",
+    persona: "30代・東京都のケース",
     amount: 72000,
-    bidCount: 3,
+    bidCount: 2,
     days: 3,
     cats: ["家電・PC", "カメラ", "ブランド品"],
     count: 14,
@@ -69,10 +71,10 @@ export const CASES: CaseItem[] = [
   {
     id: 3,
     tag: "断捨離",
-    persona: "40代女性・神奈川県横浜市のケース",
+    persona: "40代・神奈川県のケース",
     amount: 58000,
     bidCount: 4,
-    days: 2,
+    days: 4,
     cats: ["ブランド品", "時計", "衣類・靴", "その他"],
     count: 11,
     point:
@@ -84,10 +86,10 @@ export const CASES: CaseItem[] = [
   {
     id: 4,
     tag: "遺品整理",
-    persona: "50代男性・千葉県船橋市のケース",
+    persona: "50代・千葉県のケース",
     amount: 95000,
     bidCount: 5,
-    days: 2,
+    days: 6,
     cats: ["家電・PC", "家具", "音楽", "ゲーム"],
     count: 24,
     point:
@@ -99,10 +101,10 @@ export const CASES: CaseItem[] = [
   {
     id: 5,
     tag: "模様替え",
-    persona: "20代女性・東京都世田谷区のケース",
+    persona: "20代・東京都のケース",
     amount: 31000,
     bidCount: 4,
-    days: 3,
+    days: 7,
     cats: ["家具", "衣類・靴", "食器"],
     count: 9,
     point:
@@ -114,10 +116,10 @@ export const CASES: CaseItem[] = [
   {
     id: 6,
     tag: "引越し",
-    persona: "30代夫婦・埼玉県さいたま市のケース",
+    persona: "30代・埼玉県のケース",
     amount: 112000,
     bidCount: 3,
-    days: 1,
+    days: 2,
     cats: ["家電・PC", "家具", "スポーツ", "工具・DIY"],
     count: 19,
     point:

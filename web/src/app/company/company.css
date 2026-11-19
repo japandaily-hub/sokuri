@@ -220,17 +220,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(18px, 3vw, 28px);
 }
-/* 3カラムのときは「枠・見出し・本文・事実の1文」の4行を親グリッドで共有し（subgrid）、
-   本文の行数差が事実の1文の上罫の高さ差になるのを止める。行の高さは3列の最大に揃うので
-   罫は横一直線、余りは各カードの下端に集まる（ラウンド2 実測: 罫が 3本とも別の高さだった）。
-   subgrid 非対応時は本文3行ぶんの min-height で近似する。 */
-@media (min-width: 860px) {
-  .values-grid { grid-template-rows: auto auto auto auto; row-gap: 0; }
-  .value-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
-  @supports not (grid-template-rows: subgrid) {
-    .value-card > p:not(.value-fact) { min-height: 5.6em; }
-  }
-}
+/* 第4周（AD）: 補足の上罫をやめたため、補足の書き出しを列どうしでそろえる subgrid も外した。
+   そろえると本文の短い列で本文と補足の間に 45px 前後の穴が空いた。どの列も本文の 12px 下から続け、
+   列の下端の不ぞろいは許容する（カード上端の罫は .value-card の border-top で横一直線のまま）。 */
+.values-grid { align-items: start; }
 /* 第3周 PDCA（AD #3）: 写真を外したあと白い面の端に文字が接していた。白面をやめ、
    ほかの区画と同じ罫線組み（上に 1px の罫）にする。 */
 .value-card {
@@ -255,10 +248,10 @@
   line-height: 1.85;
 }
 /* 事実の1文（許可証の確認／手数料の公開／再流通の経路） */
+/* 第4周（AD）: 補足の無い列が出たため、列の途中の罫線をやめ、補足は本文に 12px 空けて続ける
+   （途中の罫が列ごとにそろわず、補足の無い列が書き忘れに見えた） */
 .value-fact {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: 12px;
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.8;
@@ -320,4 +313,11 @@
 @media (max-width: 600px) {
   .company-table th { width: 92px; font-size: 15px; padding: 12px 14px 12px 0; }
   .company-table td { font-size: 15px; padding: 12px 0; }
+}
+
+/* p4（田中さん）: 開示請求へ1回で行けるよう、案内文の末尾に独立した行のリンクを置く */
+.about-disclose__link {
+  display: inline-block;
+  margin-top: 8px;
+  font-weight: 600;
 }

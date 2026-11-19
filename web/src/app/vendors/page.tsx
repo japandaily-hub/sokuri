@@ -223,7 +223,13 @@ export default function VendorListPage() {
           {isEmpty ? (
             <>
               <section className="vd-empty" aria-label="掲載中の業者">
-                <RevealLines as="h2" className="vd-empty-title" lines={["審査を通過した業者から順に掲載します"]} />
+                <RevealLines as="h2" className="vd-empty-title" lines={["いま出品した場合"]} />
+                {/* p4（美咲さん・田中さん）: 見出しが帯の .vd-notice と同じことを言っていた。0件の今に出品すると
+                    どうなるかを書く。知らせ方は /cases/[id] の入札0件の案内、取り下げは /terms の要点
+                    （業者を選ぶ前なら取り下げ可）、利用料はトップの料金節と同じ範囲に留める */}
+                <p className="vd-empty-text">
+                  業者から入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。業者を選ぶ前なら、いつでも出品を取り下げられます。カタヅケの利用料はかかりません。
+                </p>
                 {/* r5 #1/#24: 同じ文が帯の直下（.vd-notice）に出るため、ここでは繰り返さない。
                     業者向けの導線は「掲載時に表示する項目」の末尾（.vd-sample-cta）に1本だけ置く。 */}
                 <div className="vd-empty-cta">

@@ -71,6 +71,7 @@ export default function LegalPage() {
               <strong>運営への連絡はお問い合わせフォームから。</strong>
               いただいた内容には通常3営業日以内にご返信します（メールでの対応を原則としています）。事業者情報の開示請求も同じフォームの種別から承ります。
               <Link href="/contact">お問い合わせフォーム</Link>
+              ／<Link href="/contact?category=disclosure">開示を請求する</Link>
             </li>
           </ul>
           <p className="doc-assure__more">

@@ -51,7 +51,7 @@ const COMPANY_ROWS: { th: string; td: React.ReactNode }[] = [
  * 運営者情報テーブルの直前に置く安心の3点（ラウンド5 指摘 14）。
  * 「個人事業・所在地は市まで・代表者名は非掲載・連絡先は gmail」が縦に並ぶ面に安心材料が
  * 同居していないため、トップの .assure 帯と無料表記からの再掲を同じ視野に入れる。
- * 出典: 古物商許可の確認＝VALUES「安全・安心」と /business の登録条件、開示範囲＝
+ * 出典: 古物商許可の確認＝/business の登録条件、開示範囲＝
  * /privacy 第4条（詳細住所と連絡用メールは成立した業者にのみ／氏名・電話は提供しない）、
  * 0円＝/ の料金表（出品・査定・お断り・成約すべて無料）。新しい事実・数値は作らない。
  */
@@ -119,7 +119,7 @@ const VENDOR_NOTES: { h: string; p: React.ReactNode }[] = [
  * 2026-11-19 写真の見直し第2弾: 比喩の静物（ガラスの立方体・器の輪）と /business からの
  * 使い回し（biz-req-docs）は作り物に見えるため、画像を外して文字だけのカードにした。
  */
-const VALUES: { title: string; body: string; fact: React.ReactNode }[] = [
+const VALUES: { title: string; body: string; fact: React.ReactNode | null }[] = [
   {
     title: "透明性",
     body: "入札価格・評価情報をユーザーに公開します。納得して判断できる環境を作ります。",
@@ -127,10 +127,12 @@ const VALUES: { title: string; body: string; fact: React.ReactNode }[] = [
   },
   {
     title: "安全・安心",
-    body: "古物商許可番号の登録を必須とし、運営が許可証を確認した業者のみが参加します。",
+    /* p4（田中さん・美咲さん）: 許可の確認は運営者情報・業者向けの節で述べているため、ここでは繰り返さず
+       「困ったときの窓口」に絞る（仲介は従来この欄に書いていた事実のまま） */
+    body: "困ったときに、ひとりで業者と向き合わなくて済むようにします。",
     fact: (
       <>
-        買取を行うのは登録業者であり、その古物商許可番号を運営が確認します。トラブルが起きたときは、
+        トラブルが起きたときは、
         <Link href="/contact">お問い合わせ（トラブル・クレーム）</Link>
         からご連絡ください。運営が業者との連絡を仲介します。
       </>
@@ -139,7 +141,8 @@ const VALUES: { title: string; body: string; fact: React.ReactNode }[] = [
   {
     title: "サーキュラーエコノミー",
     body: "まだ使えるものが、廃棄ではなく再流通に回ることを目指します。",
-    fact: "品物を買い取るのは、古物商許可を受けた登録業者です。",
+    /* p4: 「古物商許可を受けた登録業者」の3回目の言い直しだったため補足を外す */
+    fact: null,
   },
 ];
 
@@ -222,13 +225,30 @@ export default function CompanyPage() {
           <p className="about-disclose">
             個人で運営しているため、代表者名・詳細な住所（番地等）・電話番号は常時掲載していません。
             <Link href="/legal">特定商取引法に基づく表記</Link>
-            のとおり、ご請求があれば遅滞なく開示します。ご請求は
-            <Link href="/contact">お問い合わせ</Link>
-            の「事業者情報の開示請求」からお送りください。
+            のとおり、ご請求があれば遅滞なく開示します。
+            <Link href="/contact?category=disclosure" className="about-disclose__link">
+              開示を請求する（お問い合わせフォーム）
+            </Link>
           </p>
         </div>
 
-        {/* ============ 業者の方へ：お預かりする情報の扱い（既出の事実の再掲） ============ */}
+        {/* ============ 私たちが大切にすること ============ */}
+        <div className="about-section">
+          <span className="eyebrow">考え方</span>
+          <RevealLines lines={["私たちが大切にすること"]} />
+          <div className="values-grid">
+            {VALUES.map((v, i) => (
+              <Reveal as="div" className="value-card" stagger={i} key={v.title}>
+                <strong>{v.title}</strong>
+                <p>{v.body}</p>
+                {v.fact ? <p className="value-fact">{v.fact}</p> : null}
+              </Reveal>
+            ))}
+          </div>
+        </div>
+
+        {/* ============ 業者の方へ：お預かりする情報の扱い（既出の事実の再掲） ============
+            p4（田中さん・美咲さん）: 依頼者向けの流れの途中に挟まって邪魔だったため、考え方の後ろへ移した */}
         <div className="about-section">
           <span className="eyebrow">業者の方へ</span>
           <h2>業者の方へ：お預かりする情報の扱い</h2>
@@ -243,21 +263,6 @@ export default function CompanyPage() {
               </li>
             ))}
           </ul>
-        </div>
-
-        {/* ============ 私たちが大切にすること ============ */}
-        <div className="about-section">
-          <span className="eyebrow">考え方</span>
-          <RevealLines lines={["私たちが大切にすること"]} />
-          <div className="values-grid">
-            {VALUES.map((v, i) => (
-              <Reveal as="div" className="value-card" stagger={i} key={v.title}>
-                <strong>{v.title}</strong>
-                <p>{v.body}</p>
-                <p className="value-fact">{v.fact}</p>
-              </Reveal>
-            ))}
-          </div>
         </div>
 
         {/* ============ CTA ============
