@@ -234,7 +234,7 @@ function LoginForm() {
               </div>
             ) : null}
 
-            <p style={{ fontSize: 13, color: "var(--body-soft)", lineHeight: 1.75, textAlign: "center", marginBottom: 10 }}>
+            <p className="line-consent__lead">
               LINEで登録した方は、下のボタンからログインできます。はじめての方は、このボタンでそのまま登録されます。
             </p>
             {/* N-9（2周目監査・中）: LINE ログインは未登録の LINE アカウントならその場で新規登録を兼ねる

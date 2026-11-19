@@ -3,3 +3,22 @@
    katazuke-pages.css（コア §1.10）。ここは /login だけに要る追加分を書き、共通クラスは再定義しない。
    ページ CSS は @layer 外なのでコアに常に勝つ。上書きを増やさないため、新しいクラスのみを定義する。 */
 
+
+/* ペルソナ第5周: 写真の左右に見出し（.auth-side__line）と同じ余白を取り、写真の左端を見出しの左端にそろえる。
+   カードと下の案内を別の grid 行に分ける案は、共通の .auth-page--split > main > .auth-wrap（grid-row:1）と
+   衝突して案内がカードに重なったため採らない。 */
+@media (min-width: 860px) {
+  .login-page .auth-side__photo { margin: 0 clamp(24px, 4vw, 48px) 40px; }
+}
+/* ペルソナ第5周（再採点・AD）: ロゴは container（max --maxw・左右 24px）の左端 94px にそろったが、
+   見出しと写真は 48px のままで左端の軸が2本あった。本文の箱も container と同じ幅に収め、
+   写真・見出しの左端を container の左端に、カードの右端を container の右端にそろえる。
+   余白は % で取る（100vw はスクロールバー幅を含むため使わない）。共通規則に勝つよう .auth-page--split を重ねる。 */
+@media (min-width: 860px) {
+  .login-page.auth-page--split > main { padding-inline: max(0px, calc((100% - var(--maxw)) / 2)); }
+  .login-page.auth-page--split .auth-side__line,
+  .login-page.auth-page--split .auth-side__note { padding-left: 24px; padding-right: 24px; }
+  .login-page.auth-page--split .auth-side__photo { margin: 0 24px 40px; }
+  /* .auth-wrap の左右 20px の内側にカードがある。カード右端＝container の内側右端（24px）にするため 4px。 */
+  .login-page.auth-page--split > main > .auth-wrap { justify-self: end; margin-right: 4px; }
+}

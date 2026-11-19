@@ -84,6 +84,19 @@
    .inner の max-width は共通の 600px のまま触らない: /signup のフォーム列は .auth-wrap(440px) ではなく
    .flow-wrap(600px) なので、列内で中央寄せされた 600px がカードと同じ幅・同じ中心になる。 */
 .signup-page .flow-footer .inner { justify-content: stretch; }
+
+/* ペルソナ評価（3周目）: 左の写真が約908pxで切れ、その下に約320pxの空きが出ていた（1280px幅）。
+   原因は .auth-side をビューポート高に固定していたこと（フォーム列のほうが高い）。
+   左カラム（.auth-side）を行の高さいっぱいに伸ばし、写真は sticky（top＝上部バーの高さ）＋ cover で
+   スクロール中も常にビューポートを満たす。祖先に overflow を置かないこと（sticky が効かなくなる）。 */
+@media (min-width: 860px) {
+  .signup-page .auth-side { position: static; align-self: stretch; height: auto; overflow: visible; }
+  .signup-page .auth-side__photo { min-height: calc(100dvh - var(--auth-bar-h)); }
+  .signup-page .auth-side__photo > img {
+    position: sticky; inset: auto; top: var(--auth-bar-h);
+    height: calc(100dvh - var(--auth-bar-h)); object-fit: cover;
+  }
+}
 .signup-page .btn-flow-back { flex: 0 0 auto; }
 .signup-page .btn-flow-next { flex: 1; justify-content: center; }
 
@@ -102,7 +115,7 @@
    ボタン本体は触らないので、説明はボタンと同じ幅（コア .btn-line-auth の max-width:360px）に
    揃えて中央寄せし、ピルと 1 つの塊として読ませる。 */
 .signup-page .signup-line-note {
-  max-width: 360px; margin: 0 auto 8px; text-align: center;
+  max-width: 360px; margin: 0 0 8px; text-align: left;
   font-family: var(--ui); font-size: 15px; line-height: 1.6; color: var(--body-soft);
 }
 
@@ -150,3 +163,21 @@
   .signup-page .signup-line-slot { margin: 24px 0 24px; }
 }
 
+/* ペルソナ第5周（再採点・AD）
+   1) 上部バーだけが中央寄せの 600px の組み（ロゴが x≈360px）で、下の2列の組みと合っていなかった。
+      PC では上部バーも 46fr / 54fr の2列にし、ロゴを左列の見出しと同じ左端（clamp(24px,4vw,48px)）に、
+      進行表示を右列（.flow-wrap 600px）の幅に中央でそろえる。/create と共用の .flow-header 自体は変えない。
+   2) LINE ボタン（360px）と注記の幅が、下のメール登録の枠と合っていなかった。/signup では列の幅いっぱいにする。 */
+@media (min-width: 860px) {
+  .signup-page .flow-header-inner {
+    max-width: none; display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    gap: 0; padding-left: 0; padding-right: 0;
+  }
+  .signup-page .flow-header-inner > :first-child { justify-self: start; padding-left: clamp(24px, 4vw, 48px); }
+  .signup-page .flow-header-inner > .flow-steps { width: 100%; max-width: 600px; justify-self: center; padding-inline: 20px; }
+}
+.signup-page .line-consent,
+.signup-page .line-consent .btn-line-auth,
+.signup-page .signup-line-note { max-width: none; }
+/* 幅いっぱいの列（560px）で理由文が「…てくだ／さい。」と2行に割れたため、/signup だけ 14px にして1行に収める。 */
+.signup-page .line-consent__hint { font-size: 14px; }

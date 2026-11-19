@@ -11,9 +11,12 @@
  * 判定をここに切り出し、画面（components/kdz/auth.tsx の LineConsentAuth）は結果を描くだけにする。
  */
 
-/** 同意前に、無効化したボタンの理由として示す文言（aria-describedby でボタンと結ぶ）。 */
+/**
+ * 同意前に、ボタンが進まない理由として示す文言（aria-describedby でボタンと結ぶ）。
+ * ペルソナ評価（3周目）: 同意前は「押せない」と読める短い指示にし、押されたときは danger 色で強調する。
+ */
 export const LINE_CONSENT_REQUIRED_HINT =
-  "利用規約とプライバシーポリシーへの同意にチェックを入れると、LINEのボタンを押せます。";
+  "先に、上の利用規約・プライバシーポリシーへの同意にチェックを入れてください。";
 
 export interface LineAuthGateState {
   /** 同意のチェックボックスがオンか。 */
@@ -29,6 +32,20 @@ export interface LineAuthGateState {
  */
 export function canStartLineAuth(state: LineAuthGateState): boolean {
   return state.agreed === true && state.busy !== true;
+}
+
+/** 押下に対する振る舞い。start=LINE へ遷移 / need-consent=遷移せず同意欄へ誘導 / ignore=遷移中の二重押し。 */
+export type LineButtonPressAction = "start" | "need-consent" | "ignore";
+
+/**
+ * LINE ボタンが押されたときの振る舞いを決める。
+ * ペルソナ評価（3周目）: 同意前のボタンは薄い緑の `disabled` だと「壊れている」と読まれたため、
+ * 通常の色のまま `aria-disabled` にし、押されたら遷移せず同意欄へ誘導する。
+ * 遷移中（busy）は従来どおり何もしない。遷移してよいかは canStartLineAuth の判定をそのまま使う（同意の判定は1か所）。
+ */
+export function decideLineButtonPress(state: LineAuthGateState): LineButtonPressAction {
+  if (state.busy === true) return "ignore";
+  return canStartLineAuth(state) ? "start" : "need-consent";
 }
 
 /**

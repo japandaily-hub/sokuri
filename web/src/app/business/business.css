@@ -42,6 +42,8 @@
   color: var(--body);
   margin-top: 22px;
   line-height: 2;
+  /* 第3周 PDCA: 共通 CSS の 480px だと 1〜2 字だけが次の行に落ちる。34em 前後で文節の切れ目に寄せる。 */
+  max-width: 34em;
 }
 .business-page .biz-hero .hero-sub strong { color: var(--ink); font-weight: 600; }
 .business-page .biz-hero-cta {
@@ -61,17 +63,50 @@
   margin: 14px 0 0;
   max-width: 40em;
 }
-/* r5 #25: 依頼者が業者向けページに入ってしまったときの戻り道。同じ行（手続きの注記）に
-   1本だけ置く。業者向けの主導線と競らないようテキストリンクのまま。 */
-.business-page .biz-hero-alt {
-  display: inline-block;
-  margin-left: 12px;
-  font-weight: 600;
-  color: var(--blue);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  white-space: nowrap;
+/* r5 #25 → 第3周 PDCA: 依頼者が業者向けページに入ってしまったときの戻り道。小さな文字リンクは
+   見落とされたため、CTA の2本と同じ高さの枠線ボタン（.btn-ghost .btn-lg）にした。塗りは付けず、
+   主ボタンより目立たせない。高さ・padding は .btn-lg に任せ、ここでは折り返し禁止だけ与える。 */
+.business-page .biz-hero-alt { white-space: nowrap; }
+/* 第5周 PDCA: 主ボタン2本の列とは別の行に置き、一段小さくして重さの差をつける（上 12px）。 */
+.business-page .biz-hero-alt-row { margin-top: 12px; }
+/* 共通 .btn の既定の高さだと主ボタン（.btn-lg）とほぼ同じに見えたため、高さ 44px・14px に下げる（タップ領域は 44px を保つ）。 */
+.business-page .biz-hero-alt { min-height: 44px; padding: 0 18px; font-size: 14px; }
+/* 859px 以下では主ボタン2本が幅いっぱいになる（katazuke.css の .biz-hero-cta>.btn）ため、戻りボタンも同じ幅にそろえて
+   見落としを防ぐ（依頼者ペルソナ）。 */
+@media (max-width: 859px) {
+  .business-page .biz-hero-alt { width: 100%; }
 }
+
+/* 第3周 PDCA: 行末の取り残し（1〜2 字だけが次の行に落ちる）対策。文節単位で折り、最終行を短くしない。
+   keep-all はページ全体では採らない（.biz-reason h3 の注記どおり 860px 付近で横スクロールを生む）ため、
+   auto-phrase ＋ pretty/balance に留める。フッターは除く（文節で割れない長いリンク名が 320〜360px で
+   列からはみ出し、横スクロールを生んだため）。 */
+.business-page p:not(footer *),
+.business-page li:not(footer *),
+.business-page .faq-q,
+.business-page .faq-a-inner {
+  text-wrap: pretty;
+}
+/* 第5周 PDCA: 本文にも auto-phrase をかけると、スマホで「まとめて1件と／して」のように行が早く折れ、
+   右が空いた細い段に見えた（依頼者ペルソナ）。PC の導入文では共通の両端揃え（katazuke.css の
+   .section-head .sub）と重なって字間が伸びた（AD）。本文は pretty だけにし、導入文は左揃えにする。 */
+.business-page .section-head .sub { text-align: start; }
+/* 再採点（AD）: pretty だけでは PC の導入文が「ユーザーと直／接」「仕入れら／れる」と語の途中で割れた。
+   字間の広がりの原因は両端揃えだったので、左揃えにした今は auto-phrase を戻しても広がらない。
+   スマホで戻すと行が早く折れる（依頼者ペルソナ）ため、PC 幅の短い導入文（ヒーロー本文・各節の導入文）だけに戻す。 */
+@media (min-width: 860px) {
+  .business-page .hero-sub,
+  .business-page .section-head .sub { word-break: auto-phrase; }
+}
+.business-page h1,
+.business-page h2,
+.business-page h3,
+.business-page h4 {
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+/* 語中で割らない語（都県名など）。.biz-reason h3 .nw と同じ働きをページ全体で使えるようにする。 */
+.business-page .nw { white-space: nowrap; }
 
 /* ============ β期間の注記（独立ノート） ============
    8% を書く全ての箇所で「いま請求されないこと」を同一視野に置くための帯。 */
@@ -185,7 +220,8 @@
    見出しが「3つの理由」なので、4件目以降は別見出しのリストに分けて数の不一致を解消する。 */
 .business-page .biz-assure {
   max-width: var(--maxw-text);
-  margin: clamp(56px, 7vw, 88px) auto 0;
+  /* 第3周 PDCA: 他の節見出しは container の左端。中央寄せ（auto）だと軸が割れるため左端にそろえる。 */
+  margin: clamp(56px, 7vw, 88px) 0 0;
 }
 /* r2 L4 是正: ここだけ eyebrow も短罫も無い裸の見出しで、同ページの .section-head と
    語彙が違って見えた。h3 のままレベルは保ち（#merit の h2 配下）、見た目だけ揃える。 */
@@ -199,14 +235,7 @@
   text-align: left;
   margin: 16px 0 0;
 }
-.business-page .biz-assure-head::after {
-  content: "";
-  display: block;
-  width: 48px;
-  height: 1px;
-  background: var(--primary);
-  margin: 18px auto 0;
-}
+/* 第3周 PDCA: 見出し下の中央の短罫（::after）は左寄せにした見出しと軸が合わないため外した。 */
 .business-page .biz-assure-list {
   list-style: none;
   margin: clamp(20px, 3vw, 28px) 0 0;
@@ -398,8 +427,11 @@
 .business-page .biz-step p { font-size: 15px; color: var(--body-soft); line-height: 1.85; margin: 0; }
 
 /* ============ 登録要件（画像＋ヘアラインリスト） ============ */
-.business-page .biz-req-split { --ms-img: 40fr; --ms-txt: 60fr; }
-.business-page .biz-req-fig { align-self: start; }
+/* 第3周 PDCA: 写真の上端（約500px）と一覧の上端（約536px）が 36px ずれていた。
+   行内の中央寄せ・余白を外して上端をそろえる（モバイルの下余白は @media 側で与える）。 */
+.business-page .biz-req-split { --ms-img: 40fr; --ms-txt: 60fr; align-items: start; }
+.business-page .biz-req-fig { align-self: start; margin-top: 0; }
+.business-page .biz-req-split .req-list { margin-top: 0; }
 .business-page .req-list {
   list-style: none;
   margin: 0;

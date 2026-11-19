@@ -12,12 +12,10 @@
 .auth-bar {
   background: var(--paper);
   border-bottom: 1px solid var(--line);
-  padding: 0 24px;
   height: 68px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
+/* ペルソナ評価（3周目）: ロゴが x=25px で他ページ（container の左端）とずれていた。内側を .container にそろえる。 */
+.auth-bar__inner { height: 100%; display: flex; align-items: center; justify-content: space-between; }
 .auth-bar-link { font-size: 15px; color: var(--body-soft); transition: color .2s; }
 .auth-bar-link:hover { color: var(--primary); }
 
@@ -135,16 +133,21 @@
 
 /* LINE ボタンの上の必須同意（N-2・N-9。components/kdz/auth.tsx の LineConsentAuth）。
    メール登録の .agree-row（signup.css）と同じ構え・寸法に揃え、幅はボタンと同じ 360px で中央寄せ。
-   同意前のボタンは不透明度をさらに落とし、押せない状態を色以外（下の理由文）でも示す。 */
-.line-consent { max-width: 360px; margin-left: auto; margin-right: auto; }
+   ペルソナ評価（3周目）: 同意前のボタンは薄くせず通常の色のまま（aria-disabled。薄い緑は「壊れている」と読まれた）。
+   押されたらチェック欄へフォーカスし、下の理由文を danger 色で強調する（.is-alert）。
+   説明・注記・理由文はすべて左そろえ（フォームの左端とそろえる）。ボタンも左端に置く。 */
+.line-consent { max-width: 360px; margin-left: 0; margin-right: auto; }
 .line-consent__agree { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; }
 .line-consent__cb { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--blue); margin-top: 2px; cursor: pointer; }
 .line-consent__agree label { font-size: 15px; color: var(--body); line-height: 1.75; cursor: pointer; text-align: left; }
 .line-consent__agree a { color: var(--blue); font-weight: 600; text-decoration: underline; }
 /* 共通 .req（藍地に白字）を打ち消し、ここは地なしの文字だけにする。藍地に --danger の赤字だと読めない */
 .line-consent__agree .req { margin-left: 6px; font-size: 15px; font-weight: 700; color: var(--danger); background: none; padding: 0; }
-.line-consent .btn-line-auth:disabled { opacity: .45; }
-.line-consent__hint { margin: 8px 0 0; font-size: 15px; color: var(--body-soft); line-height: 1.7; text-align: center; }
+.line-consent .btn-line-auth { margin-left: 0; }
+.line-consent__hint { margin: 8px 0 0; font-size: 15px; color: var(--body-soft); line-height: 1.7; text-align: left; text-wrap: pretty; }
+.line-consent__hint.is-alert { color: var(--danger); font-weight: 700; }
+/* LINE ブロックの直前の説明（同意が必要な理由。消さない）。13px・中央そろえから 15px・左そろえへ。 */
+.line-consent__lead { max-width: 360px; margin: 0 0 12px; font-size: 15px; line-height: 1.75; color: var(--body-soft); text-align: left; }
 /* タッチ端末: チェックボックスの行全体を 44px 以上のタップ領域にする（M-12 と同じ基準） */
 @media (pointer: coarse) {
   .line-consent__agree { min-height: 44px; align-items: center; }
@@ -237,8 +240,12 @@
   .step-title { font-size: 18px; }
   /* 375px では1段が約60pxで「プロフィール」等が隣と接する。狭い幅では今の段の名前だけを出す
      （番号の丸と線で全体の段数は見える）。 */
-  .fs-label { display: none; }
-  .flow-step.active .fs-label { display: block; font-size: 15px; white-space: nowrap; }
+  /* ペルソナ評価（3周目）: 今の段だけ名前を出すと、2〜4 の名前が見えないとの指摘。
+     全段の名前を出す（既存の名前のまま。段は min-width:0 で等分）。12px では 390px 幅で
+     「アカウント」「プロフィール」の間が約2pxしかなく接して見えたため 11px にする（361px で約1px・390px で約7px あく）。 */
+  .flow-step { min-width: 0; }
+  .fs-label { font-size: 11px; letter-spacing: 0; white-space: nowrap; }
+  .flow-step.active .fs-label { font-weight: 700; }
   .flow-header-inner { gap: 8px; padding: 10px 14px; }
   .btn-flow-next { padding: 12px 18px; font-size: 15px; }
   .form-card { padding: 18px 14px; }

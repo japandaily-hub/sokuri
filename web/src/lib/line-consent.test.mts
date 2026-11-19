@@ -16,6 +16,7 @@ import {
   buildLineTermsConsentCookie,
   canStartLineAuth,
   clearLineTermsConsentCookie,
+  decideLineButtonPress,
   isSecureRequest,
   lineConsentHint,
   lineExchangeConsentFields,
@@ -39,6 +40,24 @@ describe("canStartLineAuth（N-2・N-9: LINE ボタンは明示の同意後だ�
   it("boolean の true 以外は同意とみなさない（取り違え防止）", () => {
     for (const v of ["true", 1, null, undefined, {}] as unknown[]) {
       assert.equal(canStartLineAuth({ agreed: v as boolean, busy: false }), false, String(v));
+    }
+  });
+});
+
+describe("decideLineButtonPress（同意前は遷移せず同意欄へ誘導する）", () => {
+  it("同意済み → start", () => {
+    assert.equal(decideLineButtonPress({ agreed: true, busy: false }), "start");
+  });
+  it("未同意 → need-consent（遷移しない）", () => {
+    assert.equal(decideLineButtonPress({ agreed: false, busy: false }), "need-consent");
+  });
+  it("遷移中は同意の有無によらず ignore", () => {
+    assert.equal(decideLineButtonPress({ agreed: true, busy: true }), "ignore");
+    assert.equal(decideLineButtonPress({ agreed: false, busy: true }), "ignore");
+  });
+  it("boolean の true 以外は同意とみなさず need-consent", () => {
+    for (const v of ["true", 1, null, undefined] as unknown[]) {
+      assert.equal(decideLineButtonPress({ agreed: v as boolean, busy: false }), "need-consent", String(v));
     }
   });
 });
@@ -168,6 +187,22 @@ describe("配線: 同意をサーバーへ送る", () => {
     const j = authTsx.indexOf("document.cookie = buildLineTermsConsentCookie(");
     const k = authTsx.indexOf('void signIn("line", { callbackUrl });', j);
     assert.ok(i >= 0 && j > i && k > j, "判定 → Cookie → signIn の順でない");
+  });
+  // 第5周（security Low-1・QA M2）: disabled をやめ aria-disabled にしたため、未同意の早期 return が
+  // Cookie と signIn より前にあること・ボタンが通常の見た目で押せることを構造で固定する。
+  it("LineConsentAuth: 未同意の分岐は Cookie・signIn より前で return し、チェック欄へフォーカスを移す", () => {
+    const n = authTsx.indexOf('if (action === "need-consent") {');
+    const f = authTsx.indexOf("checkboxRef.current?.focus();", n);
+    const r = authTsx.indexOf("return;", f);
+    const j = authTsx.indexOf("document.cookie = buildLineTermsConsentCookie(", r);
+    const k = authTsx.indexOf('void signIn("line", { callbackUrl });', j);
+    assert.ok(n >= 0 && f > n && r > f && j > r && k > j, "未同意の return → Cookie → signIn の順でない");
+  });
+  it("LineConsentAuth: 未同意でも disabled にせず aria-disabled で伝え、遷移中だけ disabled にする", () => {
+    assert.match(authTsx, /disabled=\{busy\}/);
+    assert.match(authTsx, /aria-disabled=\{!enabled\}/);
+    assert.doesNotMatch(authTsx, /[^-]disabled=\{!enabled\}/);
+    assert.match(authTsx, /aria-live="assertive"/);
   });
   it("signup: メール登録は agreed_terms: true と版数を送る", () => {
     assert.match(signup, /agreed_terms: true,\s*terms_version: USER_TERMS_VERSION/);

@@ -18,7 +18,8 @@ type Category = {
   key: CatKey;
   label: string;
   icon: IcName;
-  items: { q: string; a: React.ReactNode }[];
+  /** popular: 「よく見られる質問」として「すべて」表示の最上段に出し、初期表示で開く項目。 */
+  items: { q: string; a: React.ReactNode; popular?: boolean }[];
 };
 
 /** カテゴリ別 FAQ データ（デザインの本文をそのまま移植） */
@@ -30,6 +31,7 @@ const CATEGORIES: Category[] = [
     items: [
       {
         q: "利用にお金はかかりますか？",
+        popular: true,
         a: (
           <>
             出品からお断りまで、<strong>カタヅケのご利用に費用はかかりません。</strong>
@@ -44,6 +46,13 @@ const CATEGORIES: Category[] = [
         // 業者との取引にかかる費用を分けて書く。
         a: "カタヅケのご利用料は、成約後もかかりません。カタヅケは、ユーザーがずっと無料で使えるプラットフォームを目指しています。なお、出張・運搬・処分にかかる費用の扱いは業者ごとに異なります。成約前に、出張・運搬・処分にかかる費用の有無をお確かめください。",
       },
+      {
+        q: "買取代金はいつ、どのように受け取れますか？",
+        // 根拠: web/src/app/legal/page.tsx:228-236（支払い方法・支払い時期とも「成約後にご案内します」）、
+        // web/src/app/mypage/bank-account/page.tsx:417（振込希望なら口座登録。業者へ自動では開示されない）。
+        // 現金か振込か・時期は決済方針の確定まで断定しない（business/page.tsx:264 と同じ扱い）。
+        a: "お支払いの方法と時期は、成約後にご案内します。お振込を希望される場合は、マイページの振込口座に口座を登録できます（登録した口座情報は業者へ自動では開示されません）。",
+      },
     ],
   },
   {
@@ -53,13 +62,18 @@ const CATEGORIES: Category[] = [
     items: [
       {
         q: "しつこい営業電話は来ますか？",
+        popular: true,
         a: "連絡が来るのは、あなたが選んだ1社だけです。選ばなかった業者には自動でお断りが入るため、一括査定にありがちな、複数の業者から一斉に営業電話がかかってくることはありません。",
       },
       {
         q: "個人情報はどう扱われますか？",
+        popular: true,
         a: (
           <>
-            入札の段階で業者に渡るのは、写真・品目・地域（都道府県・市区町村）・住居情報などの出品内容だけです。カタヅケのサービス上でお名前や電話番号が業者に開示されることはなく、詳細住所と連絡用のメールアドレスも
+            {/* 第5周 PDCA（依頼者ペルソナ）: 最初から開く3問のうち最も長い。結論（名前と電話番号は渡らない）を先頭に置く。
+                文の中身は従来のまま（成約時開示の実範囲＝住所と連絡用メールのみ）。 */}
+            <strong>お名前と電話番号は、カタヅケのサービス上で業者に開示されません。</strong>
+            入札の段階で業者に渡るのは、写真・品目・地域（都道府県・市区町村）・住居情報などの出品内容だけです。詳細住所と連絡用のメールアドレスも
             <strong>交渉が成立した1社にのみ開示されます。</strong>
             なお、古物営業法により、1万円以上の買取など法令で定める場合には、買取業者が住所・氏名・職業・年齢を確認するため、訪問時に業者から身分証のご提示を求められることがあります。詳しくは<Link href="/privacy">プライバシーポリシー</Link>をご確認ください。
           </>
@@ -94,6 +108,17 @@ const CATEGORIES: Category[] = [
           </>
         ),
       },
+      {
+        q: "出品を取り下げられますか？",
+        // 根拠: web/src/app/legal/page.tsx:217,254（業者を選択する前は任意で取り下げ可）、
+        // web/src/app/vendors/page.tsx:231（「業者を選ぶ前なら、いつでも出品を取り下げられます」）。
+        a: "はい、業者を選ぶ前であれば、いつでも出品を取り下げられます。入札の受付も、あなたが業者を選んだ時点で終了します。",
+      },
+      {
+        q: "出品した写真は誰が見られますか？",
+        // 根拠: web/src/app/create/page.tsx:997,1029（登録業者へ公開・業者に見えるのは写真・品目・利用目的・地域・住居情報などの出品内容のみ）。
+        a: "出品した写真は、登録業者に公開されます。業者に見えるのは、写真・品目・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみで、詳細住所と連絡先は業者を決めるまで開示されません。",
+      },
     ],
   },
   {
@@ -109,6 +134,13 @@ const CATEGORIES: Category[] = [
             入札は随時届き、あなたが業者を選んだ時点で受付が終了します。十分な入札が集まったら、いつでも業者を選んで交渉に進めます。
           </>
         ),
+      },
+      {
+        q: "業者を選んだ後に断れますか？",
+        // 根拠: web/src/app/legal/page.tsx:254（業者を選択した後のキャンセルは業者との合意が必要）。
+        // 例外の減額: web/src/app/terms/TermsTabs.tsx:287（業者利用規約 第5条。ユーザーの了解なく減額できない）。
+        // QA M3: 原則（合意が必要）と例外（減額は了解がなければ成立しない）を分けて書き、「断れる」の範囲を曖昧にしない。
+        a: "業者を選んだ後のキャンセルは、原則として業者との合意が必要です。ただし、訪問時の確認で提示額を下回る金額を求められた場合、その変更はあなたが了解しない限り成立しません（業者利用規約 第5条）。",
       },
       {
         q: "入札がなかった場合はどうなりますか？",
@@ -149,12 +181,28 @@ const CAT_TABS: { key: "all" | CatKey; label: string; icon: IcName }[] = [
   ...CATEGORIES.map((c) => ({ key: c.key, label: c.label, icon: c.icon })),
 ];
 
-/** ラウンド6 指摘（11）: 初期表示は全節とも「全閉」に統一する。
+/** 初期表示（2026-11-19 ペルソナ評価）: 「よく見られる質問」（popular）の3問だけ開く。
+ *  以下は旧方針（ラウンド6 指摘 11）。全閉に統一した理由は残す。
+ *  ラウンド6 指摘（11）: 初期表示は全節とも「全閉」に統一する。
  *  BRIEF §2.4 #3 は「個人情報・安心」の3問を既定で展開していたが、その結果
  *  「費用・料金」は全閉・「個人情報・安心」だけ3問展開という不統一な初期画面になり、
  *  どこを押せば答えが出るのかの基準が読者に伝わらなかった。
  *  代わりに (a) 各節見出しに「すべて開く」トグルを1つ置き、
  *  (b) 検索語があるときは該当項目を自動展開する（探している答えを1タップ手前で止めない）。 */
+
+/** 「よく見られる質問」。元のカテゴリの項目を参照し、キーは `<カテゴリ>-<元の添字>` と同一にする
+ *  （開閉状態を共有するため、カテゴリ側と二重に開閉がずれない）。 */
+type FaqEntry = { key: string; q: string; a: React.ReactNode; popular: boolean };
+const ENTRIES_BY_CAT: Record<CatKey, FaqEntry[]> = Object.fromEntries(
+  CATEGORIES.map((c) => [
+    c.key,
+    c.items.map((it, i) => ({ key: `${c.key}-${i}`, q: it.q, a: it.a, popular: !!it.popular })),
+  ])
+) as Record<CatKey, FaqEntry[]>;
+const POPULAR_ENTRIES: FaqEntry[] = CATEGORIES.flatMap((c) => ENTRIES_BY_CAT[c.key]).filter(
+  (e) => e.popular
+);
+const POPULAR_KEYS: string[] = POPULAR_ENTRIES.map((e) => e.key);
 
 /** 検索用にカテゴリをまたいだ全 Q&A をフラット化。プレーンテキストは検索一致判定に使う。 */
 type FlatItem = { q: string; a: React.ReactNode; catLabel: string; text: string };
@@ -225,11 +273,55 @@ function FaqItem({
   );
 }
 
+/** 1節（見出し＋一括開閉＋Q&A 一覧）。カテゴリ節と「よく見られる質問」で共用する。 */
+function FaqSection({
+  label,
+  icon,
+  entries,
+  openKeys,
+  onToggle,
+  onToggleAll,
+}: {
+  label: string;
+  icon: IcName;
+  entries: FaqEntry[];
+  openKeys: Set<string>;
+  onToggle: (key: string) => void;
+  onToggleAll: (entries: FaqEntry[]) => void;
+}) {
+  if (entries.length === 0) return null;
+  return (
+    <div className="faq-section">
+      <div className="faq-section-header">
+        <div className="faq-section-icon">
+          <Ic name={icon} />
+        </div>
+        <RevealLines as="h2" className="faq-section-title" lines={[label]} />
+        <span className="faq-section-count">{entries.length}問</span>
+        {/* 節ごとの一括開閉（ラウンド6 指摘 11 で初期表示を全閉にした名残。第5周から「よく見られる質問」の3問だけ初期展開）。
+            状態はラベルの文字が持つので aria-expanded は付けない
+            （1つのボタンが複数の領域を制御するため状態の指す先が曖昧になる）。 */}
+        <button type="button" className="faq-section-all" onClick={() => onToggleAll(entries)}>
+          {entries.every((e) => openKeys.has(e.key)) ? "すべて閉じる" : "すべて開く"}
+        </button>
+      </div>
+      <div className="faq-list">
+        {entries.map((e, i) => (
+          <Reveal key={e.key} stagger={i}>
+            <FaqItem q={e.q} a={e.a} open={openKeys.has(e.key)} onToggle={() => onToggle(e.key)} />
+          </Reveal>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function FaqPage() {
   const [activeCat, setActiveCat] = useState<"all" | CatKey>("all");
   const [query, setQuery] = useState("");
-  // 開閉状態は "<scope>-<index>" をキーに管理（複数同時に開ける。既定は全閉）
-  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set<string>());
+  // 開閉状態は "<scope>-<index>" をキーに管理（複数同時に開ける）。
+  // 既定は「よく見られる質問」（popular）だけ開き、それ以外は全閉
+  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set<string>(POPULAR_KEYS));
   // 検索結果は既定で展開する。ここには「利用者が明示的に閉じた項目」だけを入れ、
   // 検索語が変わったら捨てる（openKeys とは意味が逆なので別の state にしている）
   const [closedHits, setClosedHits] = useState<Set<string>>(() => new Set<string>());
@@ -269,8 +361,8 @@ export default function FaqPage() {
   }
 
   /** 節の一括開閉。1問でも閉じていれば全部開く、全部開いていれば全部閉じる。 */
-  function toggleSection(cat: Category) {
-    const keys = cat.items.map((_, i) => `${cat.key}-${i}`);
+  function toggleSection(entries: FaqEntry[]) {
+    const keys = entries.map((e) => e.key);
     setOpenKeys((prev) => {
       const next = new Set(prev);
       const allOpen = keys.every((k) => next.has(k));
@@ -389,7 +481,7 @@ export default function FaqPage() {
                   .faq-biz-line が同じ導線を担う（導線の本数は常に1本）。 */}
               <Link href="/business#faq" className="faq-side-link faq-side-link--biz">
                 <Ic name="bag" />
-                業者向けよくある質問を見る
+                業者向けの質問
               </Link>
 
               <div className="faq-side-foot">
@@ -439,47 +531,31 @@ export default function FaqPage() {
               ) : (
                 /* カテゴリ別 */
                 <div>
+                  {/* 「よく見られる質問」: 「すべて」表示のときだけ最上段に置き、初期表示で開く。
+                      同じ項目を下のカテゴリ側には出さない（二重表示を避ける）。
+                      カテゴリを個別に選んだときは、その節の中で元の位置に戻る。 */}
+                  {activeCat === "all" ? (
+                    <FaqSection
+                      label="よく見られる質問"
+                      icon="spark"
+                      entries={POPULAR_ENTRIES}
+                      openKeys={openKeys}
+                      onToggle={toggle}
+                      onToggleAll={toggleSection}
+                    />
+                  ) : null}
                   {visibleCats.map((c) => (
-                    <div className="faq-section" key={c.key}>
-                      <div className="faq-section-header">
-                        <div className="faq-section-icon">
-                          <Ic name={c.icon} />
-                        </div>
-                        <RevealLines
-                          as="h2"
-                          className="faq-section-title"
-                          lines={[c.label]}
-                        />
-                        <span className="faq-section-count">{c.items.length}問</span>
-                        {/* 初期表示を全閉に統一した代わりの一括開閉（ラウンド6 指摘 11）。
-                            状態はラベルの文字が持つので aria-expanded は付けない
-                            （1つのボタンが複数の領域を制御するため状態の指す先が曖昧になる）。 */}
-                        <button
-                          type="button"
-                          className="faq-section-all"
-                          onClick={() => toggleSection(c)}
-                        >
-                          {c.items.every((_, i) => openKeys.has(`${c.key}-${i}`))
-                            ? "すべて閉じる"
-                            : "すべて開く"}
-                        </button>
-                      </div>
-                      <div className="faq-list">
-                        {c.items.map((it, i) => {
-                          const key = `${c.key}-${i}`;
-                          return (
-                            <Reveal key={key} stagger={i}>
-                              <FaqItem
-                                q={it.q}
-                                a={it.a}
-                                open={openKeys.has(key)}
-                                onToggle={() => toggle(key)}
-                              />
-                            </Reveal>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <FaqSection
+                      key={c.key}
+                      label={c.label}
+                      icon={c.icon}
+                      entries={ENTRIES_BY_CAT[c.key].filter(
+                        (e) => activeCat !== "all" || !e.popular
+                      )}
+                      openKeys={openKeys}
+                      onToggle={toggle}
+                      onToggleAll={toggleSection}
+                    />
                   ))}
                 </div>
               )}

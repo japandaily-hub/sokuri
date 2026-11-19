@@ -195,7 +195,7 @@ export default function SignupPage() {
                     同意するまでボタンを押せないようにする（判定は lib/line-consent.ts）。 */}
                 <LineConsentAuth label="LINEアカウントで無料登録" callbackUrl="/create" />
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18, color: "var(--body-soft)", fontSize: 12, fontWeight: 600, letterSpacing: ".04em" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18, color: "var(--body-soft)", fontSize: 14, fontWeight: 600, letterSpacing: ".04em" }}>
                 <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
                 メールアドレスで登録
                 <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
@@ -219,7 +219,7 @@ export default function SignupPage() {
                 <div className={`field${errs.pw ? " has-error" : ""}`}>
                   <label htmlFor="inp-pw">パスワード<span className="req">必須</span></label>
                   <PasswordField id="inp-pw" value={password} onChange={setPassword} placeholder="8文字以上" autoComplete="new-password" minLength={8} />
-                  <p id="pw-rule" style={{ fontSize: 12, color: "var(--body-soft)", lineHeight: 1.7, margin: "6px 0 0" }}>
+                  <p id="pw-rule" style={{ fontSize: 14, color: "var(--body-soft)", lineHeight: 1.7, margin: "6px 0 0" }}>
                     8文字以上で入力してください（128文字まで）。英字と数字、記号を混ぜると、より安全です。
                   </p>
                   <PwStrength value={password} />
@@ -331,6 +331,9 @@ export default function SignupPage() {
                 <><span className="spinning">↻</span> 登録中…</>
               ) : step === 3 ? (
                 <>登録する<Ic name="arrow" /></>
+              ) : step === 1 ? (
+                /* ペルソナ評価（3周目）: 画面下の固定ボタンが LINE とメールのどちらの続きか分からなかった。 */
+                <>メールで登録して次へ<Ic name="arrow" /></>
               ) : (
                 <>次へ<Ic name="arrow" /></>
               )}

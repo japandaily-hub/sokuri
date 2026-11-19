@@ -170,12 +170,22 @@ const NAV: { href: string; label: string }[] = [
 
 /** 数値帯（事実ベースのサービス条件のみ。計測実績風の数値は景表法（優良誤認）回避のため
  *  実データ集計が配線されるまで掲載しない） */
-const STATS: { num: string; unit: string; label: string }[] = [
+const STATS: { num: string; unit: string; label: ReactNode }[] = [
   /* R4 E.2-2: 業者が最初に見る数字を「下見0回」にする（下見の空振りが最大の痛点のため）。
      2026-09-18: 業者向け料金は公開ページに載せない方針のため「初期費用・月額費用 0円」「手数料 8%」の 2 項目を外した。 */
   /* 第3周 PDCA（美咲 #3）: 「0回」が実績ゼロの告白に読まれた。仕様を肯定形で「不要」と書く。 */
   { num: "不要", unit: "", label: "下見・現地調査" },
-  { num: "4", unit: "都県", label: "東京・千葉・埼玉・神奈川" },
+  /* 第3周 PDCA: スマホの2列で「神奈／川」と語中で割れたため、都県名ごとに折り返し禁止にして「・」の後ろでだけ折る。 */
+  {
+    num: "4",
+    unit: "都県",
+    label: (
+      <>
+        <span className="nw">東京</span>・<span className="nw">千葉</span>・<span className="nw">埼玉</span>・
+        <span className="nw">神奈川</span>
+      </>
+    ),
+  },
   { num: "12", unit: "カテゴリ", label: "家電からブランド品まで対応" },
 ];
 
@@ -207,20 +217,24 @@ const REASONS: { n: string; tag: string; h: ReactNode; p: string }[] = [
   },
 ];
 
-/** 安心して参加できる理由（04〜06・ヘアラインリスト） */
+/** 安心して参加できる理由（01〜03・ヘアラインリスト）。
+ *  第3周 PDCA: 「3つの理由」の 01〜03 の下で 04〜06 と続き数が合わなかったため、別見出しの側は 01 から振り直す。 */
 const ASSURANCES: { n: string; h: string; p: string }[] = [
   {
-    n: "04",
+    n: "01",
     h: "一斉の営業電話なし",
     p: "ユーザーへ連絡できるのは、選ばれた業者のみ。無駄な営業電話をかける必要がなく、成約に進んだユーザーとだけ丁寧にやりとりできます。信頼関係を築きやすい環境です。",
   },
   {
-    n: "05",
-    h: "料金・契約条件は個別にご案内",
-    p: "業者向けの料金・契約条件は、業者登録のお申し込み後に個別にご案内します。このページには掲載していません。",
+    // 第5周 PDCA: 「料金は個別にご案内」が安心の理由に並ぶと、料金が出ていないこと自体が理由に読めた
+    // （依頼者ペルソナ）。料金の案内は登録要件・申込フォームの注記に残し、ここは依頼者・業者の双方に効く
+    // 減額のルールに差し替える。根拠: web/src/app/terms/TermsTabs.tsx:287（業者利用規約 第5条）。
+    n: "02",
+    h: "提示額を下げるときは、ユーザーの了解が必要",
+    p: "提示した買取金額を下回る変更は、訪問時に品物を確認し、理由を明示したうえでユーザーの了解を得た場合にのみ可能です。一方的な減額はできないため、ユーザーも安心して業者を選べます。",
   },
   {
-    n: "06",
+    n: "03",
     h: "ユーザー・業者・社会、三者に喜びと安心を",
     p: "ユーザーは手軽に手放せ、業者はまとめて仕入れられる。双方が納得できる取引が成立し、不用品が社会に循環する。カタヅケは「三方よし」の仕組みだからこそ、長く安定したプラットフォームになれると考えています。",
   },
@@ -536,7 +550,8 @@ export default function BusinessPage() {
                   <span className="hl">カタヅケ</span>で開拓する。
                 </h1>
                 <p className="hero-sub">
-                  個人が家じゅうの不用品を、まとめて1件として出品します。
+                  {/* 第5周 PDCA（AD）: スマホで「出品し／ます。」と割れたため文末をひとまとまりにする。 */}
+                  個人が家じゅうの不用品を、まとめて1件として<span className="nw">出品します。</span>
                   <br />
                   業者は写真と品目から買取総額を入札し、選ばれた1社だけがユーザーと直接やりとりします。
                   <br />
@@ -554,17 +569,20 @@ export default function BusinessPage() {
                     登録要件を確認する
                   </a>
                 </div>
+                {/* r5 #25 → 第5周 PDCA: 依頼者が「業者の方へ」から入ってしまったときの戻り道。
+                    小さな文字リンクは見落とされ（依頼者ペルソナ）、上の2本と同じ高さのボタンでは3本が同じ重さに
+                    並んだ（AD）。ボタン列の下の別の行に、一段小さい枠線ボタン（.btn-lg なし）として置く。 */}
+                <div className="biz-hero-alt-row">
+                  <Link href="/" className="btn btn-ghost biz-hero-alt">
+                    ご依頼（売りたい）の方はこちら
+                  </Link>
+                </div>
                 {/* R4 r4 #22: 申し込みの所要時間・審査期間・入札が使えるようになる時点を、
                     CTA を押す前に1行で置く。E.2-1（CTA 直下に条件1行を足さない）は費用条件の
                     反復と 8% 欠落による有利誤認を避けるための判断なので、費用に触れない
                     手続きの1行はその対象外。件数は実際の必須項目数（14）。 */}
                 <p className="biz-hero-steps">
                   入力は3ステップ（必須14項目）。送信後3営業日以内にご連絡します。審査の通過後に入札できるようになります。
-                  {/* r5 #25: 依頼者が「業者の方へ」から入ってしまったとき、ヒーロー付近に
-                      戻る導線がなく業者向けの条件だけを読み続けることになっていた。 */}
-                  <Link href="/" className="biz-hero-alt">
-                    ご依頼（売りたい）の方はこちら →
-                  </Link>
                 </p>
                 {/* 最終検査（legal）: 写真には可視の打消しを /vendors・/login と同じ文言で置く */}
                 <p className="biz-photo-note">※ 写真はイメージです。</p>
@@ -593,7 +611,7 @@ export default function BusinessPage() {
           <div className="container">
             <div className="inner">
               {STATS.map((s) => (
-                <div className="stat-item" key={s.label}>
+                <div className="stat-item" key={`${s.num}${s.unit}`}>
                   <div className="stat-num">
                     {s.num}
                     <span>{s.unit}</span>
@@ -651,7 +669,7 @@ export default function BusinessPage() {
               ))}
             </div>
 
-            {/* 04〜06 は「3つの理由」の数と衝突しないよう別見出しのヘアラインリストに分ける */}
+            {/* 別見出しのヘアラインリスト。番号は 01 から振り直し、「3つの理由」の数と続き番号にしない */}
             <div className="biz-assure">
               {/* r2 L4 是正: 同ページの .section-head と同じ語彙（eyebrow ＋ 明朝見出し ＋ 短罫）に揃える。
                   見出しレベルは #merit の h2 配下なので h3 のまま。 */}
@@ -685,7 +703,8 @@ export default function BusinessPage() {
           <div className="container">
             <div className="section-head">
               <span className="eyebrow">参加のモデルケース</span>
-              <h2 id="vc-cases-h">こんな使い方をイメージしています</h2>
+              {/* 第5周 PDCA: スマホで「イメージし／ています」と3字だけ残ったため、句ごとに折り返し禁止の塊にする。 */}
+              <h2 id="vc-cases-h"><span className="nw">こんな使い方を</span><span className="nw">イメージしています</span></h2>
               <p className="sub">参加した場合の使われ方をイメージしていただくための、架空のモデルケースです。</p>
             </div>
             <p className="model-note" role="note">{VENDOR_CASE_NOTE}</p>
@@ -697,7 +716,16 @@ export default function BusinessPage() {
                     <div className="vc-meta">
                       <h3>{v.shop}</h3>
                       <p className="vc-attr">
-                        {v.area}／{v.kind}
+                        {/* 第5周 PDCA（AD）: スマホで「家具が／中心」と2字だけ落ちたため、最後の句点の後ろ（取扱品目）をひとまとまりにする。 */}
+                        {v.area}／{(() => {
+                          const cut = v.kind.lastIndexOf("。") + 1;
+                          return (
+                            <>
+                              {v.kind.slice(0, cut)}
+                              <span className="nw">{v.kind.slice(cut)}</span>
+                            </>
+                          );
+                        })()}
                       </p>
                     </div>
                   </div>
@@ -835,7 +863,8 @@ export default function BusinessPage() {
               <span className="eyebrow">よくある質問</span>
               <h2>業者向けよくある質問</h2>
             </div>
-            <div style={{ maxWidth: 760, margin: "0 auto" }}>
+            {/* 第3周 PDCA: 他の節見出しは container の左端。一覧だけ中央寄せだと軸が割れるため左端にそろえる。 */}
+            <div style={{ maxWidth: 760 }}>
               <FaqAccordion items={FAQ_ITEMS} defaultOpen={null} />
             </div>
           </div>
@@ -1100,10 +1129,12 @@ export default function BusinessPage() {
                       精算に関する口座情報
                     </h4>
                     <p className="biz-bank-lead">
-                      精算（返金が生じた場合の振込先を含む）のために、口座情報をお伺いします。
+                      {/* 第5周 PDCA: 「返金が生じた場合」は何の返金か読めず、業者が支払わされるように読めた（依頼者ペルソナ）。
+                          返金の条件は未確定のため具体化せず、括弧書きを外して「精算」にまとめる。 */}
+                      精算のために、口座情報をお伺いします。
                       お申し込みの時点で請求が発生することはありません。料金・契約条件は個別にご案内します。
                     </p>
-                    <p className="biz-bank-note">※ お申し込み内容の確認と、精算に関する連絡（返金が生じた場合の振込先を含む）にのみ使用します。</p>
+                    <p className="biz-bank-note">※ お申し込み内容の確認と、精算に関する連絡にのみ使用します。</p>
                     {/* r5 #27: 口座5項目は API 契約（submitOperatorApplication の bank_account）が
                         必須のため任意化できない。代わりに、口座を出さずにアカウントを作る道を
                         このブロックと同じ視野に置く（#13 の退避路と同じ行き先）。

@@ -203,20 +203,20 @@
   gap: 12px;
   margin-bottom: 12px;
 }
+/* 見出しアイコンは地なしの線だけ（黒地36pxの角箱は管理画面のように重いため。2026-11-19 ペルソナ評価）。 */
 .faq-page .faq-section-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-s);
-  background: var(--ink);
-  border: 1px solid var(--ink);
+  width: 20px;
+  height: 20px;
+  background: none;
+  border: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 .faq-page .faq-section-icon .ic {
-  font-size: 17px;
-  color: var(--white);
+  font-size: 20px;
+  color: var(--blue);
   stroke-width: 1.6;
 }
 /* カテゴリ見出しは <h2>（h1「よくある質問」の直下の階層）。
@@ -307,6 +307,12 @@
 .faq-page .faq-item.open .qmark { background: none; }
 
 .faq-page .faq-q-text { flex: 1; }
+/* 行末の取り残しを減らす（Q と本文） */
+.faq-page .faq-q-text,
+.faq-page .faq-a-inner {
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
 .faq-page .faq-chev {
   width: 18px;
   height: 18px;

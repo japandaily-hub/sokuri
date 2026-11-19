@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { signIn } from "next-auth/react";
-import { buildLineTermsConsentCookie, canStartLineAuth, lineConsentHint } from "@/lib/line-consent";
+import { buildLineTermsConsentCookie, canStartLineAuth, decideLineButtonPress, lineConsentHint } from "@/lib/line-consent";
 import { KdzLogo } from "./Logo";
 
 /** 認証画面の上部バー（ロゴ + 右リンク）。 */
 export function AuthBar({ rightHref, rightLabel }: { rightHref: string; rightLabel: string }) {
   return (
     <header className="auth-bar">
-      <Link href="/" aria-label="カタヅケ トップへ">
-        <KdzLogo size={20} />
-      </Link>
-      <Link href={rightHref} className="auth-bar-link">
-        {rightLabel}
-      </Link>
+      {/* ペルソナ評価（3周目）: ロゴが他ページ（container の左端）より左にずれていたため、内側を container 幅にそろえる。 */}
+      <div className="container auth-bar__inner">
+        <Link href="/" aria-label="カタヅケ トップへ">
+          <KdzLogo size={20} />
+        </Link>
+        <Link href={rightHref} className="auth-bar-link">
+          {rightLabel}
+        </Link>
+      </div>
     </header>
   );
 }
@@ -159,8 +162,12 @@ export function LineAuthButton({
  * （backend は未登録の LINE アカウントを新規作成するときだけ必須にし、版数と日時を保存する。
  * 経路の設計は lib/line-consent.ts の「同意の値をサーバーへ届ける」を参照）。
  *
- * 無効化したボタンには、理由（同意が必要なこと）を aria-describedby で結ぶ。
+ * 未同意のボタンには、理由（同意が必要なこと）を aria-describedby で結ぶ。
  * ボタンの色（LINE のブランドカラー）は変えない（コントラストの扱いは運営判断の待ち・M-11）。
+ *
+ * ペルソナ評価（3周目）: 未同意のボタンを `disabled`＋薄い緑にすると「壊れている」と読まれた（2人）。
+ * 通常の色のまま `aria-disabled="true"` にし、押されたら遷移せずチェック欄へフォーカスを移して
+ * 理由の文を danger 色で強調する。遷移中（busy）だけは従来どおり `disabled` で押せなくする。
  */
 export function LineConsentAuth({
   label = "LINEで続ける",
@@ -172,6 +179,11 @@ export function LineConsentAuth({
 }) {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 未同意で押されたあと、理由の文を強調するか（同意すると解除する）。 */
+  const [needAttention, setNeedAttention] = useState(false);
+  /** 未同意で押された回数（live 領域の再通知用の key）。 */
+  const [attentionCount, setAttentionCount] = useState(0);
+  const checkboxRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
   const checkboxId = `${baseId}-line-agree`;
   const hintId = `${baseId}-line-hint`;
@@ -184,10 +196,15 @@ export function LineConsentAuth({
           type="checkbox"
           className="line-consent__cb"
           id={checkboxId}
+          ref={checkboxRef}
           checked={agreed}
           required
           aria-required="true"
-          onChange={(e) => setAgreed(e.target.checked)}
+          aria-describedby={hint ? hintId : undefined}
+          onChange={(e) => {
+            setAgreed(e.target.checked);
+            if (e.target.checked) setNeedAttention(false);
+          }}
         />
         <label htmlFor={checkboxId}>
           <Link href="/terms">利用規約</Link>および<Link href="/privacy">プライバシーポリシー</Link>に同意します
@@ -197,10 +214,21 @@ export function LineConsentAuth({
       <button
         type="button"
         className="btn-line-auth"
-        disabled={!enabled}
+        disabled={busy}
+        aria-disabled={!enabled}
         aria-describedby={hint ? hintId : undefined}
         onClick={() => {
-          // disabled の取りこぼし（古いブラウザ・支援技術の操作）に備え、押下時にも判定し直す。
+          const action = decideLineButtonPress({ agreed, busy });
+          if (action === "ignore") return;
+          if (action === "need-consent") {
+            // 未同意: 遷移せず、チェック欄へフォーカスを移して理由の文を強調する。
+            // 押すたびに読み上げ直させるため、回数を変えて live 領域の中身を差し替える（QA M1）。
+            setNeedAttention(true);
+            setAttentionCount((n) => n + 1);
+            checkboxRef.current?.focus();
+            return;
+          }
+          // 二重の防御: 上の分岐が将来入れ替わっても、未同意のまま Cookie を置いて signIn しない（security Low-1・QA M2）。
           if (!canStartLineAuth({ agreed, busy })) return;
           setBusy(true);
           // 同意した版数をコールバック（/api/auth/callback/line）へ運ぶ。同意済みのときだけここに来る。
@@ -210,11 +238,16 @@ export function LineConsentAuth({
       >
         {label}
       </button>
+      {/* QA M1: role="alert" を後から付けても読み上げない読み上げソフトがあるため、live 領域は常に置き、
+          未同意で押されたときだけ中身（key で差し替え）を入れて通知させる。見える理由の文は従来どおり出す。 */}
       {hint ? (
-        <p id={hintId} className="line-consent__hint">
+        <p id={hintId} className={`line-consent__hint${needAttention ? " is-alert" : ""}`}>
           {hint}
         </p>
       ) : null}
+      <span className="sr-only" aria-live="assertive">
+        {needAttention && hint ? <span key={attentionCount}>{hint}</span> : null}
+      </span>
     </div>
   );
 }

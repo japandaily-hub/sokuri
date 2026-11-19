@@ -9,7 +9,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Ic } from "@/components/kdz/Icons";
 import { KdzApiError, submitContactMessage, toDisplayMessage } from "@/lib/katadzuke-api";
 import { parseReviewReportSubject, withReviewReportPrefix } from "@/lib/review-report";
 import "./contact.css";
@@ -175,41 +174,19 @@ function ContactPageContent() {
       {/* ============ フォーム ============ */}
       <div className="section tight">
         <div className="contact-wrap container">
-          {/* LINE 優先案内 */}
-          <div className="line-first">
-            <div className="line-first-body">
-              {/* ラウンド5 指摘（11/13）: 「LINEなら最短、フォームならメールで返信」は
-                  1行に収まらず読点で2行に折れ、さらに隣のボタンが「LINEではじめる／LINE
-                  アカウントでログインできます」＝出品のログイン導線なので、質問したいだけの
-                  人には「どちらを押せば返事が来るのか」が読めなかった。見出しは意味の
-                  切れ目1つ（＝LINEは依頼の導線）に絞り、返信の経路は本文で言い切る。
-                  ボタンの本数・href は増やさない（R4 4.: ページ内の LINE CTA を増やさない）。 */}
-              <strong>出品のご依頼はLINEから</strong>
-              {/* ラウンド4 指摘（High）: リンク先は自社ログイン（/login?callbackUrl=/create）で
-                  友だち追加は発生しない。R4 ブリーフが CTA から外した「友だち追加」の語が本文に
-                  残っていたため差し替える。公式アカウント導線が実装されるまでこの語は使わない。 */}
-              <p>
-                LINEアカウントでログインすれば、そのまま出品をはじめられます。ご質問は下のフォームからお送りください。ご返信はメールでお送りします。
-              </p>
-            </div>
-            {/* LINE CTA は 7 箇所共通の 2 トーン構造（主色ブルーの面＋左端に LINE 緑のタイル）。
-                タイルは aria-hidden の純装飾で、アクセシブル名はラベル＋補足の文字が担う。 */}
-            {/* 2026-09-15 ユーザー指示: LINEログイン着地先を/createから/mypageへ変更（他CTAと統一） */}
-            <Link href="/login?callbackUrl=%2Fmypage" className="btn btn-line btn-lg">
-              <span className="btn-line__tile" aria-hidden="true" />
-              <span className="btn-line__body">
-                <span className="btn-line__label">LINEではじめる（無料）</span>
-                <span className="btn-line__sub">規約に同意のうえ登録・ログイン</span>
-              </span>
-              <Ic name="arrow" className="btn-line__arr" />
-            </Link>
-          </div>
+          {/* 冒頭の案内は小さな2文に縮める（問い合わせに来た人向けのページ。大きな LINE ボタンの枠が
+              フォームを2画面目まで押し下げていたため撤去・ペルソナ評価）。リンクは文字リンクのみ。 */}
+          <p className="ct-line-note">
+            出品は、ログインしてからはじめられます。
+            <Link href="/login?callbackUrl=%2Fmypage">LINEでログイン</Link>
+            も、
+            <Link href="/signup">メールアドレスでの新規登録</Link>
+            もお選びいただけます。ご質問は下のフォームから。ご返信はメールでお送りします。
+          </p>
 
-          <div className="or-divider">ご質問・ご相談は、下のフォームから</div>
-
-          {/* ラウンド5 指摘（18・業者視点）: 先頭が依頼者向けの LINE ブロックだけで、業者は
+          {/* ラウンド5 指摘（18・業者視点）: 先頭が依頼者向けの案内だけで、業者は
               種別プルダウンを開くまで自分が対象か分からなかった。フォームの手前に1行だけ
-              置く（LINE ブロックには触らない・ボタンは増やさない）。 */}
+              置く（ボタンは増やさない）。 */}
           <p className="ct-biz-note">
             業者登録をご希望の方は
             <Link href="/business">業者登録のお申し込み</Link>
@@ -302,6 +279,7 @@ function ContactPageContent() {
                         id="category"
                         name="category"
                         defaultValue={reportedReviewId ? "other" : presetDisclosure ? DISCLOSURE_CATEGORY : ""}
+                        aria-describedby="category-hint"
                         className={errors.category ? "has-error" : undefined}
                         onChange={() => clearError("category")}
                       >
@@ -326,6 +304,10 @@ function ContactPageContent() {
                         <option value="other">その他</option>
                       </select>
                     </div>
+                    {/* 種別は開くまで分からないため、主な種別を先に示す（返信目安は決まっていないので書かない）。 */}
+                    <p className="field-hint" id="category-hint">
+                      サービス・料金・エリア・個人情報・トラブル・業者登録など。取引中のトラブルは「トラブル・クレーム」をお選びください。
+                    </p>
                     {errors.category ? <p className="field-error">{errors.category}</p> : null}
                   </div>
 
@@ -362,10 +344,11 @@ function ContactPageContent() {
                         style={{ width: 20, height: 20, flexShrink: 0, margin: 0 }}
                       />
                       <span>
+                        <span className="req req--lead">必須</span>
                         <Link href="/privacy" target="_blank" rel="noopener noreferrer">
                           プライバシーポリシー
                         </Link>
-                        に同意します<span className="req">必須</span>
+                        に同意します
                       </span>
                     </label>
                     {privacyAgreeError ? (
