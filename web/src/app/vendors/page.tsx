@@ -29,6 +29,21 @@ import { formatVerdictCounts } from "@/lib/review-verdict";
  *  r5 #1/#19: 「掲載時に表示する項目」は取得成功で0件のときだけ描く（showSample）。
  *  取得失敗中は一覧に何が並ぶかを説明しても「読み込めなかった表」に見えるため、
  *  審査の3点だけを残し、次の一手はエラーカードのボタンに集約する。 */
+/**
+ * 口コミの掲載方針（2か所で使う文。片方だけ直す事故を防ぐため1か所にまとめる・第6周 QA Low）。
+ * r2 M3: 実投稿が0件のため、現在形の断定（そのまま公開します）ではなく方針表明にする。
+ * r5 #30: 削除の断定は運用として確認できていないため、受付窓口（/contact）があることだけを書く。
+ */
+function ReviewPolicy() {
+  return (
+    <>
+      成約したユーザーの投稿をそのまま掲載する方針です。事実と異なる投稿についてのご相談は、
+      <Link href="/contact">お問い合わせ</Link>
+      から受け付けます。
+    </>
+  );
+}
+
 function VendorStaticInfo({ showSample }: { showSample: boolean }) {
   return (
     <section className="vd-sample" aria-labelledby="vd-static-h">
@@ -66,6 +81,11 @@ function VendorStaticInfo({ showSample }: { showSample: boolean }) {
             </li>
             <li>
               <b>評価</b>（成約したユーザーの「よかった／伸びしろ」の件数と口コミ）
+              {/* 第6周 PDCA（田中さん）: 口コミの方針が0件の案内より先に来て「いま出品した場合」を押し下げていた。
+                  掲載がない間は、方針をこの「評価」の行へ移す（文言は .vendors-lead と同じ範囲）。 */}
+              <span className="vd-sample-note">
+                <ReviewPolicy />
+              </span>
             </li>
           </ul>
           {/* r5 #33: 掲載0件の説明を読み終えた業者の次の一手を、ページ末尾の小さな
@@ -147,19 +167,16 @@ export default function VendorListPage() {
           ) : null}
           {/* r3 是正: 戻るリンクは末尾（.vd-join の下）へ移した。ページ先頭の最初の導線が
               「戻る」になっていたため、本文はリード文から始める。 */}
+          {/* 第6周 PDCA: 取得成功で0件のときだけ、下の「掲載時に表示する項目」の「評価」の行で同じ方針を示す。
+              読込中・取得失敗・1件以上はここで示す（QA High: 取得失敗時は「掲載時に表示する項目」を描かないため）。
+              どの状態でも方針はちょうど1回出る。 */}
+          {!isEmpty ? (
           <p className="vendors-lead">
-            {/* r2 M3 是正: 稼働直前で実投稿が0件のため、現在形の断定（そのまま公開します）は
-                既に投稿が集まっているかのような誤認を招く。/company VALUES と同じ「〜します／
-                〜にします」の方針表明に直す（CONSTRAINTS §3）。
-                1文目「古物商許可番号を確認し…」は r2 M5 で帯のリードへ移した。 */}
-            評価と口コミは、成約したユーザーの投稿をそのまま掲載する方針です。
-            {/* r5 #30: 掲載される側（業者）から見て、事実と異なる投稿の扱いが読めなかった。
-                削除の断定（運営が削除します）は実装済みの運用として確認できていないため、
-                受付窓口（/contact）があることだけを書く。 */}
-            事実と異なる投稿についてのご相談は、
-            <Link href="/contact">お問い合わせ</Link>
-            から受け付けます。
+            {/* 1文目「古物商許可番号を確認し…」は r2 M5 で帯のリードへ移した。方針の文は ReviewPolicy に集約 */}
+            評価と口コミは、
+            <ReviewPolicy />
           </p>
+          ) : null}
 
           {/* エラー: 1行の控えめな注記 ＋ 再読み込み/FAQ（R4 r4 #1/#9/#16）
               赤枠の Notice だけが面に浮き「壊れている」と読まれていたため、注意の表示は
@@ -222,6 +239,11 @@ export default function VendorListPage() {
               社名・エリア・星・許可タグ・画像は一切出さない。 */}
           {isEmpty ? (
             <>
+              {/* 第6周 PDCA（田中さん）: 題は「登録業者一覧」なのに一覧の枠がどこにもなく、0件だと一目で分からなかった。
+                  一覧が入る位置に件数の行を置く（取得成功で0件のときだけ描く。.vd-empty の上罫と二重にならないよう枠の外に置く）。 */}
+              <p className="vd-empty-count">
+                掲載中の業者<b>0社</b>
+              </p>
               <section className="vd-empty" aria-label="掲載中の業者">
                 <RevealLines as="h2" className="vd-empty-title" lines={["いま出品した場合"]} />
                 {/* p4（美咲さん・田中さん）: 見出しが帯の .vd-notice と同じことを言っていた。0件の今に出品すると

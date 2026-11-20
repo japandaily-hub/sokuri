@@ -107,7 +107,7 @@
   color: var(--body-soft);
 }
 
-/* ---------- 安心の3点（表の直前・ヘアラインの3項目） ---------- */
+/* ---------- 安心の3点（第6周で「考え方」の節の頭へ移した・ヘアラインの3項目） ---------- */
 /* 縦罫は引かない（台帳と同じヘアラインの作法）。1カラムに畳んだときだけ項目間に上罫を足す */
 .co-assure {
   list-style: none;
@@ -315,9 +315,54 @@
   .company-table td { font-size: 15px; padding: 12px 0; }
 }
 
-/* p4（田中さん）: 開示請求へ1回で行けるよう、案内文の末尾に独立した行のリンクを置く */
-.about-disclose__link {
-  display: inline-block;
-  margin-top: 8px;
+/* p4（田中さん）: 開示請求へ1回で行けるようにする。第6周で、文の後ろの小さなリンクから枠の直下の枠線ボタンに変えた */
+.about-disclose__cta { margin-top: 14px; }
+.about-section .about-disclose__btn { text-decoration: none; }
+
+/* 第6周 PDCA: 業者向けの細目は折りたたむ（依頼者には長いため）。
+   AD: ブラウザ既定の ▶ は素の部品に見えるため消し、12px の藍の山形（開くと 180° 回る）にする。文字は 14px。 */
+.co-vendor-details > summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  font-size: 14px;
   font-weight: 600;
+  color: var(--primary);
+  list-style: none;
 }
+.co-vendor-details > summary::-webkit-details-marker { display: none; }
+.co-vendor-details > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .2s;
+}
+.co-vendor-details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.co-vendor-details[open] > summary { margin-bottom: 8px; }
+@media (prefers-reduced-motion: reduce) { .co-vendor-details > summary::after { transition: none; } }
+
+/* 第6周: 「考え方」の頭に移した安心の3点（1段目）と理念カード（2段目）を同じ組みにそろえる（AD）。
+   小見出し 16px・本文までの間 8px・本文 15px は .value-card と同値。段の間は罫1本＋上下 32px。 */
+.about-section .co-assure { border-bottom: 1px solid var(--line); margin-bottom: 32px; padding-bottom: 32px; }
+.about-section .co-assure li { padding: 16px 0 0; }
+.about-section .co-assure b { font-family: var(--head); font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.about-section .co-assure span { color: var(--body); line-height: 1.85; }
+.about-section .co-assure + .values-grid .value-card:first-child { border-top: 0; padding-top: 0; }
+@media (min-width: 860px) {
+  /* 3列のときは2段目の3枚とも上罫を外す（段の間の罫は .co-assure の下罫1本だけにする） */
+  .about-section .co-assure + .values-grid .value-card { border-top: 0; padding-top: 0; }
+}
+.about-section .co-vendor-lead a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 859px) {
+  /* 第6周（AD）: 1列に積んだときは項目の本文のすぐ下に罫が来て窮屈だった。各項目の下に 24px 取ってから罫、罫の後も 24px */
+  .about-section .co-assure { padding-bottom: 0; }
+  .about-section .co-assure li { padding: 24px 0; }
+  .about-section .co-assure li:first-child { padding-top: 16px; }
+}
+/* 第6周（AD）: 「見比べられ／ます。」のような行末の取り残しを防ぐ */
+.value-card p, .about-section .co-assure span { text-wrap: pretty; }

@@ -409,3 +409,33 @@
   .vendors-page .vd-next { grid-template-columns: 1fr; }
   .vendors-page .vd-next .btn { width: 100%; }
 }
+
+/* 第6周 PDCA: 一覧が入る位置の件数（0件のときだけ）。業者カードの形はとらない（架空の掲載に見せない）。
+   AD: 点線・中央そろえの空枠は作りかけの部品に見えたため、上下 1px の実線で挟んだ左そろえの1行にする。 */
+.vendors-page .vd-empty-count {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 15px; /* 依頼者ペルソナ: 14px では小さく「0社」だけが目立った。本文と同じ 15px */
+  font-weight: 600;
+  color: var(--body-soft);
+}
+.vendors-page .vd-empty-count b {
+  font-family: var(--head);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.vendors-page .vd-sample-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--body-soft);
+}
+/* 件数の行と「いま出品した場合」の間は 56px（AD）。.vd-empty の上罫は件数の行の下罫と重なるため外す */
+.vendors-page .vd-empty-count + .vd-empty { margin-top: 56px; border-top: 0; padding-top: 0; }

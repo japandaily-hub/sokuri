@@ -48,7 +48,7 @@ const COMPANY_ROWS: { th: string; td: React.ReactNode }[] = [
 ];
 
 /**
- * 運営者情報テーブルの直前に置く安心の3点（ラウンド5 指摘 14）。
+ * 安心の3点（ラウンド5 指摘 14）。第6周で、運営者情報テーブルの直前から「考え方」の節の頭へ移した。
  * 「個人事業・所在地は市まで・代表者名は非掲載・連絡先は gmail」が縦に並ぶ面に安心材料が
  * 同居していないため、トップの .assure 帯と無料表記からの再掲を同じ視野に入れる。
  * 出典: 古物商許可の確認＝/business の登録条件、開示範囲＝
@@ -123,7 +123,13 @@ const VALUES: { title: string; body: string; fact: React.ReactNode | null }[] = 
   {
     title: "透明性",
     body: "入札価格・評価情報をユーザーに公開します。納得して判断できる環境を作ります。",
-    fact: "カタヅケの利用料は0円です（出張・運搬・処分の費用の扱いは業者ごとに異なります）。届いた入札の金額は、すべて一覧で見比べられます。",
+    /* 第6周: 利用料0円は「考え方」の頭の安心の3点で述べるため、ここでは繰り返さない */
+    /* AD: 「見比べられ／ます。」と取り残されたため、述語をひとまとまりにする */
+    fact: (
+      <>
+        届いた入札の金額は、すべて一覧で<span style={{ whiteSpace: "nowrap" }}>見比べられます。</span>
+      </>
+    ),
   },
   {
     title: "安全・安心",
@@ -201,15 +207,8 @@ export default function CompanyPage() {
         <div className="about-section">
           <span className="eyebrow">運営者</span>
           <h2>運営者情報</h2>
-          {/* 表の直前に安心の3点（再掲）。掲載できない項目が縦に並ぶ面と同じ視野に置く */}
-          <ul className="co-assure" aria-label="ご利用にあたっての安心の3点">
-            {ASSURE.map((a) => (
-              <li key={a.h}>
-                <b>{a.h}</b>
-                <span>{a.p}</span>
-              </li>
-            ))}
-          </ul>
+          {/* 第6周 PDCA（田中さん）: 見出し「運営者情報」の直後に安心の3点が来て、肝心の表が後ろに下がっていた。
+              見出しの直後に表を置き、3点は「考え方」の節の頭へ移した。 */}
           <div className="company-table-wrap">
             <table className="company-table">
               <tbody>
@@ -226,8 +225,11 @@ export default function CompanyPage() {
             個人で運営しているため、代表者名・詳細な住所（番地等）・電話番号は常時掲載していません。
             <Link href="/legal">特定商取引法に基づく表記</Link>
             のとおり、ご請求があれば遅滞なく開示します。
-            <Link href="/contact?category=disclosure" className="about-disclose__link">
-              開示を請求する（お問い合わせフォーム）
+          </p>
+          {/* 第6周 PDCA（田中さん）: 文の後ろの小さなリンクでは見落とすため、枠の直下にボタンの形で置く */}
+          <p className="about-disclose__cta">
+            <Link href="/contact?category=disclosure" className="btn btn-ghost about-disclose__btn">
+              開示を請求する
             </Link>
           </p>
         </div>
@@ -236,6 +238,15 @@ export default function CompanyPage() {
         <div className="about-section">
           <span className="eyebrow">考え方</span>
           <RevealLines lines={["私たちが大切にすること"]} />
+          {/* 安心の3点（再掲）。第6周で「運営者情報」の表の前からここへ移した */}
+          <ul className="co-assure" aria-label="ご利用にあたっての安心の3点">
+            {ASSURE.map((a) => (
+              <li key={a.h}>
+                <b>{a.h}</b>
+                <span>{a.p}</span>
+              </li>
+            ))}
+          </ul>
           <div className="values-grid">
             {VALUES.map((v, i) => (
               <Reveal as="div" className="value-card" stagger={i} key={v.title}>
@@ -252,17 +263,21 @@ export default function CompanyPage() {
         <div className="about-section">
           <span className="eyebrow">業者の方へ</span>
           <h2>業者の方へ：お預かりする情報の扱い</h2>
+          {/* 第6周 PDCA（田中さん）: 依頼者には長いため、1行の案内＋業者向けページへのリンクにし、細目はたたむ */}
           <p className="co-vendor-lead">
-            ご登録の際にお預かりする書類と口座情報の扱いを、業者向けページとプライバシーポリシーから再掲します。
+            ご登録の際にお預かりする書類と口座情報の扱いです。登録条件は<Link href="/business">業者向けページ</Link>をご覧ください。
           </p>
-          <ul className="co-vendor">
-            {VENDOR_NOTES.map((v) => (
-              <li key={v.h}>
-                <b>{v.h}</b>
-                <span>{v.p}</span>
-              </li>
-            ))}
-          </ul>
+          <details className="co-vendor-details">
+            <summary>お預かりする情報の扱いを開く（{VENDOR_NOTES.length}項目）</summary>
+            <ul className="co-vendor">
+              {VENDOR_NOTES.map((v) => (
+                <li key={v.h}>
+                  <b>{v.h}</b>
+                  <span>{v.p}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
         </div>
 
         {/* ============ CTA ============
