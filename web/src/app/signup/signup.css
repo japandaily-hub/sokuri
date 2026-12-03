@@ -16,7 +16,7 @@
 .signup-page .role-card .rc-title { font-family: var(--head); font-size: 15px; font-weight: 600; color: var(--navy); }
 .signup-page .role-card .rc-sub { font-size: 15px; color: var(--body-soft); line-height: 1.6; }
 
-.signup-page .hint-banner { background: var(--pale); border-radius: var(--radius-s); padding: 14px 18px; margin-bottom: 18px; font-size: 15px; color: var(--body); display: flex; gap: 10px; align-items: flex-start; line-height: 1.75; }
+.signup-page .hint-banner { background: var(--pale); border-radius: var(--radius-s); padding: 14px 18px; margin-bottom: 18px; font-size: 16px; color: var(--body); display: flex; gap: 10px; align-items: flex-start; line-height: 1.75; }
 .signup-page .hint-banner .hint-ic { color: var(--blue); flex-shrink: 0; margin-top: 1px; }
 .signup-page .hint-banner.warn { background: var(--warm); border: 1px solid var(--gold); color: var(--gold-text); }
 .signup-page .hint-banner.warn .hint-ic { color: var(--gold-text); }
@@ -61,13 +61,18 @@
    .form-card は 1px var(--line) を持つので、白地でも入力欄の境界は沈まない。
    859px 以下も同じ白にする: モバイルだけ .flow-bg の --pale が残ると、同じページが
    画面幅で別物に見え、/login・/operator/* と地が割れる（ラウンド2 指摘）。 */
-.signup-page > main { background: var(--white); }
+/* ペルソナ第12周(3): 地色を白から --paper（サイト全体の地。/login と同じ）にそろえた */
+.signup-page > main { background: var(--paper); }
+/* ペルソナ第13周(2): ヘッダーの地色を /login の .auth-bar（--paper）と同じにする（旧: 白） */
+.signup-page .flow-header { background: var(--paper); }
+/* ペルソナ第12周(2): 「そのまま登録できま／す。」「（128文字ま／で）」のような語の途中の折れを文節単位で防ぐ */
+.signup-page p, .signup-page label { word-break: auto-phrase; }
 
 /* フォーム直上の注記（登録＝業者への通知ではない、という実装事実） */
 .signup-page .signup-lead-note {
   background: var(--white); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 14px 16px; margin-bottom: 22px;
-  font-size: 15px; line-height: 1.85; color: var(--body);
+  font-size: 16px; line-height: 1.85; color: var(--body);
 }
 
 /* ステッパー: 現在地は --primary ベタの 28px 正方形、通過済みは --deep。
@@ -116,7 +121,7 @@
    揃えて中央寄せし、ピルと 1 つの塊として読ませる。 */
 .signup-page .signup-line-note {
   max-width: 360px; margin: 0 0 8px; text-align: left;
-  font-family: var(--ui); font-size: 15px; line-height: 1.6; color: var(--body-soft);
+  font-family: var(--ui); font-size: 16px; line-height: 1.6; color: var(--body); /* ペルソナ第11周(2): 補足は16px・本文色 */
 }
 
 /* R4 ラウンド4 指摘（9/15・部分採用）。
@@ -179,5 +184,22 @@
 .signup-page .line-consent,
 .signup-page .line-consent .btn-line-auth,
 .signup-page .signup-line-note { max-width: none; }
-/* 幅いっぱいの列（560px）で理由文が「…てくだ／さい。」と2行に割れたため、/signup だけ 14px にして1行に収める。 */
-.signup-page .line-consent__hint { font-size: 14px; }
+/* ペルソナ第13周(2): 旧「/signup だけ 14px」は撤去（login と同じ16px・同じ行長にそろえる。文言を短くして2行以内に収めた） */
+
+/* ペルソナ第7周: 送信ボタンを固定バーからフォーム直後の通常配置へ（page.tsx の .flow-footer--inline）。
+   上の @media にある「固定バーの実高ぶんの下余白」は不要になったので打ち消す（後勝ち）。
+   ボタン列はカードと同じ幅で、上に 24px あける。 */
+/* ペルソナ第11周(1): ラベルは3字以内なので、狭い幅でも重ならないよう .flow-step の最小幅を 0 にし、折り返さない（nowrap）まま中央に置く */
+.signup-page .flow-step { min-width: 0; }
+/* ペルソナ第10周(4)①: 手順表示（アカウント／プロフィール／確認／完了）の数字が 11px で淡かった。数字 14px・本文色、ラベルも本文色に */
+.signup-page .fs-dot { font-size: 14px; color: var(--body); font-weight: 600; border-color: var(--line-strong); }
+.signup-page .flow-step.done .fs-dot, .signup-page .flow-step.active .fs-dot { color: var(--white); }
+.signup-page .fs-label { font-size: 15px; color: var(--body); }
+.signup-page .flow-step.active .fs-label { color: var(--primary); font-weight: 700; }
+.signup-page .flow-step.done .fs-label { color: var(--ink); }
+/* ペルソナ第9周(1): クラス名を .flow-footer--inline → .signup-actions に変えた（.flow-footer を含めない）。 */
+.signup-page .signup-actions { margin-top: 24px; }
+.signup-page .signup-next-note { margin: 0 0 12px; font-size: 16px; line-height: 1.75; color: var(--body); text-wrap: pretty; }
+.signup-page .signup-actions .inner { display: flex; gap: 12px; align-items: center; justify-content: stretch; max-width: none; padding: 0; }
+.signup-page > main > .flow-wrap,
+.auth-page--split.signup-page > main > .flow-wrap { padding-bottom: 48px; }

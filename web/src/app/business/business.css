@@ -18,8 +18,9 @@
    同じ条件が3回反復し、しかも新1行だけ 8% が欠落すると「全部0円」と読める＝有利誤認）。
    代わりに下パディングを詰め、β注記（.biz-beta）が CTA と同一視野に入るようにする。 */
 .business-page .biz-hero {
-  background: linear-gradient(180deg, var(--white) 0%, var(--pale-2) 100%);
-  color: var(--body);
+  /* ペルソナ第7周: ヒーローだけ linear-gradient の地だった → 他の節と同じ生成り（--paper）の単色 */
+  background: var(--paper);
+  color: var(--ink);
   padding: clamp(48px, 6.5vw, 96px) 0 clamp(20px, 3vw, 32px);
 }
 .business-page .biz-hero .container { position: relative; }
@@ -36,10 +37,10 @@
   line-height: 1.32;
   text-wrap: balance;
 }
-.business-page .biz-hero h1 .hl { color: var(--blue); }
+.business-page .biz-hero h1 .hl { color: var(--primary); background: none; } /* ペルソナ第3周: 共通 .hl の淡い藍の帯（マーカー）を消し、文字色だけにする */
 .business-page .biz-hero .hero-sub {
   font-size: clamp(14.5px, 1.5vw, 16.5px);
-  color: var(--body);
+  color: var(--ink);
   margin-top: 22px;
   line-height: 2;
   /* 第3周 PDCA: 共通 CSS の 480px だと 1〜2 字だけが次の行に落ちる。34em 前後で文節の切れ目に寄せる。 */
@@ -57,25 +58,28 @@
    費用条件の反復と 8% 欠落による有利誤認なので、この行はその対象外）。地は敷かず 1 行の注記。 */
 .business-page .biz-hero-steps {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px; /* ペルソナ第7周: 小さく薄い灰色 → 16px・本文色 */
   line-height: 1.85;
-  color: var(--body-soft);
+  color: var(--ink);
   margin: 14px 0 0;
   max-width: 40em;
 }
-/* r5 #25 → 第3周 PDCA: 依頼者が業者向けページに入ってしまったときの戻り道。小さな文字リンクは
-   見落とされたため、CTA の2本と同じ高さの枠線ボタン（.btn-ghost .btn-lg）にした。塗りは付けず、
-   主ボタンより目立たせない。高さ・padding は .btn-lg に任せ、ここでは折り返し禁止だけ与える。 */
-.business-page .biz-hero-alt { white-space: nowrap; }
-/* 第5周 PDCA: 主ボタン2本の列とは別の行に置き、一段小さくして重さの差をつける（上 12px）。 */
-.business-page .biz-hero-alt-row { margin-top: 12px; }
-/* 共通 .btn の既定の高さだと主ボタン（.btn-lg）とほぼ同じに見えたため、高さ 44px・14px に下げる（タップ領域は 44px を保つ）。 */
-.business-page .biz-hero-alt { min-height: 44px; padding: 0 18px; font-size: 14px; }
-/* 859px 以下では主ボタン2本が幅いっぱいになる（katazuke.css の .biz-hero-cta>.btn）ため、戻りボタンも同じ幅にそろえて
-   見落としを防ぐ（依頼者ペルソナ）。 */
-@media (max-width: 859px) {
-  .business-page .biz-hero-alt { width: 100%; }
+/* r5 #25 → ペルソナ第7周: 依頼者が業者向けページに入ってしまったときの戻り道。ボタンにすると主ボタン・二つ目と
+   同じ重さに並ぶため、文字リンク（下線）に下げる。タップ領域は 44px を保つ。 */
+.business-page .biz-hero-alt-row { margin-top: 8px; }
+.business-page .biz-hero-alt-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-family: var(--ui);
+  /* ペルソナ第4周: 本文色・小さめ（15px）・下線に下げた（藍の太字だと二つ目のボタンと同じ重さに見えた） */
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: .2em;
 }
+.business-page .biz-hero-alt-link:hover { text-decoration-thickness: 2px; }
 
 /* 第3周 PDCA: 行末の取り残し（1〜2 字だけが次の行に落ちる）対策。文節単位で折り、最終行を短くしない。
    keep-all はページ全体では採らない（.biz-reason h3 の注記どおり 860px 付近で横スクロールを生む）ため、
@@ -90,7 +94,7 @@
 /* 第5周 PDCA: 本文にも auto-phrase をかけると、スマホで「まとめて1件と／して」のように行が早く折れ、
    右が空いた細い段に見えた（依頼者ペルソナ）。PC の導入文では共通の両端揃え（katazuke.css の
    .section-head .sub）と重なって字間が伸びた（AD）。本文は pretty だけにし、導入文は左揃えにする。 */
-.business-page .section-head .sub { text-align: start; }
+.business-page .section-head .sub { text-align: start; font-weight: 500; } /* ペルソナ第11周: 太さ 500 は見出し直下のリード文だけ。本文は 400 に戻した */
 /* 再採点（AD）: pretty だけでは PC の導入文が「ユーザーと直／接」「仕入れら／れる」と語の途中で割れた。
    字間の広がりの原因は両端揃えだったので、左揃えにした今は auto-phrase を戻しても広がらない。
    スマホで戻すと行が早く折れる（依頼者ペルソナ）ため、PC 幅の短い導入文（ヒーロー本文・各節の導入文）だけに戻す。 */
@@ -108,29 +112,15 @@
 /* 語中で割らない語（都県名など）。.biz-reason h3 .nw と同じ働きをページ全体で使えるようにする。 */
 .business-page .nw { white-space: nowrap; }
 
-/* ============ β期間の注記（独立ノート） ============
-   8% を書く全ての箇所で「いま請求されないこと」を同一視野に置くための帯。 */
-.business-page .biz-beta {
-  background: var(--pale-2);
-  padding: 0 0 clamp(28px, 4vw, 44px);
-}
-/* r6 #18: 稼働状態の1行（案件数がまだ限られること）。手数料の条件と同じ枠の中に置き、
-   条件だけが目に入って「案件はあるのに0円」と読まれるのを防ぐ。 */
-.business-page .biz-beta-status {
-  display: block;
-  margin-top: 6px;
-  font-size: 15px;
-  color: var(--body-soft);
-}
-.business-page .biz-beta-note {
-  margin: 0;
-  background: var(--white);
-  border: 1px solid var(--line);
-  padding: 14px 18px;
+/* ペルソナ第3周: 旧 .biz-beta（白い箱が生成りの地と淡い地の境目にまたがっていた）を撤去し、
+   CTA 下の注記1行（.biz-hero-status）としてヒーローの内側に収めた。 */
+.business-page .biz-hero-status {
   font-family: var(--ui);
-  font-size: 15px;
-  line-height: 1.9;
-  color: var(--body);
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--ink);
+  margin: 10px 0 0;
+  max-width: 40em;
 }
 
 /* ============ 数値帯（事実ベースのサービス条件のみ） ============ */
@@ -149,6 +139,8 @@
   gap: clamp(16px, 2.5vw, 32px);
 }
 .business-page .stat-item { text-align: center; min-width: 0; }
+/* ペルソナ第3周: 「カテゴリ」の品目名の列（lib/categories.ts の表示名）。帯の下に1段で並べる */
+.business-page .biz-stats-cats { max-width: 880px; margin: 20px auto 0; text-align: center; font-family: var(--ui); font-size: 16px; line-height: 1.8; color: var(--ink); }
 .business-page .stat-num {
   font-family: var(--head);
   font-size: clamp(26px, 3.2vw, 38px);
@@ -159,8 +151,8 @@
 .business-page .stat-num span { font-size: .58em; font-weight: 600; color: var(--blue); margin-left: 2px; }
 .business-page .stat-label {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--ink);
   margin-top: 8px;
   font-weight: 600;
   line-height: 1.6;
@@ -175,31 +167,20 @@
 }
 
 /* ============ 仕入れる3つの理由（画像付き3カラム） ============ */
+/* ペルソナ第4周: 3 カラムは列幅 340px で本文が窄く小さく見えた。縦積みの台帳（番号＋見出し＋本文・.biz-assure-list と同じ型）にし、
+   本文は 16px 以上・読みやすい行長（--maxw-text）にする。 */
 .business-page .biz-reason-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(24px, 3vw, 36px);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: var(--maxw-text);
+  gap: 0;
+  border-bottom: 1px solid var(--line);
 }
-.business-page .biz-reason { min-width: 0; }
-.business-page .biz-reason-num {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--goth);
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: .08em;
-  color: var(--blue);
-}
-.business-page .biz-reason-num::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.business-page .biz-reason-tag {
-  font-family: var(--ui);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: .06em;
-  color: var(--body-soft);
-  border: 1px solid var(--line);
-  padding: 2px 8px;
+/* ペルソナ第3周: 「01＋枠付きの語」をやめ、ほかの節（.biz-step）と同じ「上罫＋藍の数字＋見出し」にした */
+.business-page .biz-reason {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding: 22px 0;
 }
 .business-page .biz-reason h3 {
   /* r2 L6 是正: 1.8vw だと 1440px で 20px に張り付き、3カラム幅（約340px）に対して
@@ -207,14 +188,14 @@
   font-size: clamp(17px, 1.35vw, 20px);
   color: var(--ink);
   line-height: 1.6;
-  margin: 14px 0 10px;
+  margin: 0 0 8px;
   /* r2 L11 是正: 3カラム幅だと読点の位置で不自然に割れるため行長を均す */
   text-wrap: balance;
 }
 /* 語中改行を禁じたい短い語だけを包む。word-break:keep-all はページ全体では
    860px 付近で 15 字の塊が列幅を超えて横スクロールを生むため採らない。 */
 .business-page .biz-reason h3 .nw { white-space: nowrap; }
-.business-page .biz-reason p { font-size: 15px; color: var(--body-soft); line-height: 1.85; }
+.business-page .biz-reason p { font-size: 17px; font-weight: 400; color: var(--ink) /* ペルソナ第13周: 薄い灰色に見えたため --body → --ink */; line-height: 1.9; margin: 0; } /* ペルソナ第7周: 3カラム本文を 16px・本文色に */
 
 /* ============ 安心して参加できる理由（04〜06・ヘアラインリスト） ============
    見出しが「3つの理由」なので、4件目以降は別見出しのリストに分けて数の不一致を解消する。 */
@@ -243,22 +224,13 @@
   border-top: 1px solid var(--line);
 }
 .business-page .biz-assure-list > li {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 0 16px;
+  /* ペルソナ第10周: 番号を外したので1列 */
+  display: block;
   padding: 22px 0;
   border-bottom: 1px solid var(--line);
 }
-.business-page .biz-assure-n {
-  font-family: var(--goth);
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: .08em;
-  color: var(--blue);
-  padding-top: 5px;
-}
-.business-page .biz-assure-body h4 { font-size: 16px; color: var(--ink); margin: 0 0 8px; line-height: 1.6; }
-.business-page .biz-assure-body p { font-size: 15px; color: var(--body-soft); line-height: 1.9; margin: 0; }
+.business-page .biz-assure-body h4 { font-size: 17px; color: var(--ink); margin: 0 0 8px; line-height: 1.6; }
+.business-page .biz-assure-body p { font-size: 16px; font-weight: 400; color: var(--ink) /* ペルソナ第13周: 同上 */; line-height: 1.9; margin: 0; }
 
 /* ============ 参加のモデルケース（架空・R4 C.2） ============
    面は白のまま（#flow の淡青と連続させない）。カードは枠で囲わず、ヘアラインと余白だけで
@@ -267,7 +239,7 @@
 /* R4 r4 #26: 直前の #merit（.section）の下 104px と自分の上 104px が積もり、
    見出しの手前に 200px 超の無地が入ってセクションが切れて見えた。上だけ落として
    セクション間を .section 1 枚ぶん（PC 104px）に揃える。 */
-.business-page .vc-cases { padding-top: 0; }
+.business-page .vc-cases { padding-top: 0; padding-bottom: 0; } /* ペルソナ第10周: 次節との空白が約220px（104＋104）あったため、下を 0 にして節間を約104pxにそろえた */
 .business-page .vc-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -276,6 +248,12 @@
 .business-page .vc-card { min-width: 0; }
 /* チップはカード先頭・肖像より上・金額より手前（打消し表示の近接） */
 .business-page .vc-card .model-chip { margin-bottom: 16px; }
+/* ペルソナ第3周: 小さな「想定のケース（架空）」（/examples の .case-assume と同じ。16px・--body 未満にしない＝打消し表示を弱くしない） */
+.business-page .vc-card .case-assume { display: block; margin-bottom: 12px; font-family: var(--ui); font-size: 16px; font-weight: 600; color: var(--ink); line-height: 1.5; }
+/* ペルソナ第3周: 「1件の流れ」。成約件数・金額の台帳（.vc-facts）に替わる手順例。藍の数字＋文 */
+.business-page .vc-flow { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.business-page .vc-flow li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; padding: 11px 0; border-bottom: 1px solid var(--line); font-family: var(--ui); font-size: 16px; line-height: 1.7; color: var(--ink); }
+.business-page .vc-flow-n { font-family: var(--num); font-size: 20px; line-height: 1.4; color: var(--primary); }
 .business-page .vc-head {
   /* 肖像（人物の生成画像）は廃止した。店名・属性だけの 1 列 */
   display: block;
@@ -302,7 +280,7 @@
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.7;
-  color: var(--body);
+  color: var(--ink);
   margin: 0 0 10px;
 }
 /* r6 #14: 「こんな使い方をイ／メージしています」とカタカナの語中で改行していた。
@@ -321,7 +299,7 @@
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.9;
-  color: var(--body);
+  color: var(--ink);
   margin: clamp(24px, 3.5vw, 36px) 0 0;
   max-width: 56em;
 }
@@ -364,7 +342,7 @@
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.7;
-  color: var(--body);
+  color: var(--ink);
   min-width: 0;
 }
 /* r5 #10/#12: 1 行目（下見・現地調査）の行内補足は .vc-visit へ出したため、dt に small は無い。 */
@@ -377,13 +355,15 @@
   white-space: nowrap;
 }
 .business-page .vc-facts dd b { font-size: 20px; font-weight: 600; }
-.business-page .vc-facts dd span { font-size: 15px; font-weight: 600; color: var(--body); margin-left: 3px; }
+.business-page .vc-facts dd span { font-size: 15px; font-weight: 600; color: var(--ink); margin-left: 3px; }
 /* r5 #4: 表（.vc-facts）と引用の間は塊が分かれて見えるまで余白を広げる。 */
 /* 「このケースのポイント」の囲み（/examples の .case-quote と同じ見た目: 淡い面・15px・見出し 15px/600） */
 .business-page .vc-point {
   margin: 28px 0 0;
-  background: var(--pale-2);
-  padding: 16px 18px;
+  /* ペルソナ第14周: 手順の表（地と同じ生成り）と「ポイント」が同じ淡い地で混ざって見えたため、白地＋1px 罫に変えた */
+  background: var(--white);
+  border: 1px solid var(--line);
+  padding: 14px 18px;
   font-size: 15px;
   color: var(--ink);
   line-height: 1.9;
@@ -408,23 +388,28 @@
   border-top: 1px solid var(--line);
   padding-top: 18px;
 }
+/* ペルソナ第7周: 黒い角形タイル（.biz-step-n）をやめ、トップの .tp-step-n と同じ「藍の数字だけ」にする（タイルなし）。 */
 .business-page .biz-step-n {
-  width: 48px;
-  height: 48px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--white);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 0 14px;
-  font-family: var(--goth);
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: .04em;
+  font-family: var(--num);
+  font-weight: 400;
+  font-size: 40px;
+  line-height: 1;
+  color: var(--primary);
+  margin: 0 0 12px;
 }
-.business-page .biz-step h4 { font-size: 15px; margin-bottom: 8px; color: var(--navy); }
-.business-page .biz-step p { font-size: 15px; color: var(--body-soft); line-height: 1.85; margin: 0; }
+.business-page .biz-step h4 { font-size: 17px; margin-bottom: 8px; color: var(--navy); }
+.business-page .biz-step p { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.85; margin: 0; }
+
+/* ペルソナ第7周: 登録の流れ（申込→入札開始・5段）。縦の台帳。藍の数字だけ（.tp-step-n と同じ）＋見出し＋本文。 */
+.business-page .biz-regflow { list-style: none; margin: 0; padding: 0; max-width: var(--maxw-text); border-top: 1px solid var(--line); }
+.business-page .biz-regstep { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 12px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.business-page .biz-regstep-n { font-family: var(--num); font-weight: 400; font-size: 36px; line-height: 1; color: var(--primary); }
+.business-page .biz-regstep-body h4 { font-size: 17px; color: var(--navy); margin: 0 0 6px; line-height: 1.6; }
+.business-page .biz-regstep-body p { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.85; margin: 0; }
+.business-page .biz-regflow-ask { max-width: var(--maxw-text); margin: 24px 0 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 16px; line-height: 1.8; color: var(--ink); }
+.business-page .biz-flow-group { font-family: var(--head); font-size: clamp(18px, 2vw, 21px); color: var(--ink); margin: clamp(28px, 4vw, 40px) 0 14px; }
+.business-page .biz-flow-group:first-of-type { margin-top: 0; }
+.business-page .biz-regflow-note { max-width: var(--maxw-text); margin: 28px 0 0; font-size: 16px; line-height: 1.9; color: var(--ink); font-weight: 600; }
 
 /* ============ 登録要件（画像＋ヘアラインリスト） ============ */
 /* 第3周 PDCA: 写真の上端（約500px）と一覧の上端（約536px）が 36px ずれていた。
@@ -439,26 +424,12 @@
   border-top: 1px solid var(--line);
 }
 .business-page .req-item {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
-.business-page .req-ic {
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--line);
-  background: var(--white);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink);
-}
-.business-page .req-ic .ic { width: 20px; height: 20px; stroke-width: 1.7; }
-.business-page .req-body h4 { font-size: 15px; margin: 0 0 6px; color: var(--ink); line-height: 1.6; }
-.business-page .req-body p { font-size: 15px; color: var(--body-soft); line-height: 1.8; margin: 0; }
+/* ペルソナ第7周: 汎用アイコン枠（.req-ic）を撤去。文字と罫線だけで組む。本文は 16px・本文色。 */
+.business-page .req-body h4 { font-size: 17px; margin: 0 0 6px; color: var(--ink); line-height: 1.6; }
+.business-page .req-body p { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.8; margin: 0; }
 
 /* ============ 登録フォーム ============ */
 /* r2 M2 是正: 入力欄を白地＋1px --line に統一したため（/contact と同一規則・BRIEF §2.9）、
@@ -470,7 +441,8 @@
    1 本に揃える。 */
 .business-page .reg-card {
   max-width: var(--maxw-text);
-  margin: 0 auto;
+  /* ペルソナ第3周: 見出し・FAQ と左端をそろえる（auto で中央寄せにすると 1280px で左端が内側に入った） */
+  margin-inline: 0;
   background: var(--pale-2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -517,7 +489,7 @@
 .business-page .field textarea {
   width: 100%;
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px; /* ペルソナ第7周: 入力欄・プレースホルダを 16px に（15px → 16px） */
   color: var(--ink);
   /* r2 M2 是正: 淡青ベタ（--pale）は枠線が沈んで「入力不可」に見えた。
      /contact と同じ白地＋1px --line に揃える（BRIEF §2.9・§1.1 --pale 大面積廃止方向）。 */
@@ -530,7 +502,7 @@
   line-height: 1.6;
 }
 .business-page .field input::placeholder,
-.business-page .field textarea::placeholder { color: var(--body-soft); opacity: .7; }
+.business-page .field textarea::placeholder { color: var(--body); opacity: .9; font-weight: 400; } /* ペルソナ第4周: .75 → .9（入力済みの ink と区別できる範囲で最大限濃く） */ /* ペルソナ第7周: 薄い灰色 → 本文色（入力済みの ink と区別できる程度に 75%） */
 /* フォーカスリングは主色由来（緑の名残 rgba(var(--primary-rgb),…) を撤去） */
 .business-page .field input:focus,
 .business-page .field select:focus,
@@ -599,8 +571,8 @@
 }
 /* 「なぜ口座を聞くのか」「いつ請求されるのか」をブロックの冒頭で明示する */
 .business-page .biz-bank-lead {
-  font-size: 15px;
-  color: var(--body);
+  font-size: 16px;
+  color: var(--ink);
   line-height: 1.85;
   margin-bottom: 8px;
 }
@@ -617,9 +589,9 @@
    .biz-bank-heading と同じ props を持つので、後勝ちさせるためこの位置（後）に置く。 */
 .business-page .biz-form-flow {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.85;
-  color: var(--body);
+  color: var(--ink);
   margin: 0 0 10px;
 }
 /* r5 #13: 退避路。説明の文中のリンクから、フォーム開始位置の直前に置く .btn-ghost へ。
@@ -629,13 +601,15 @@
 }
 .business-page .biz-form-alt p {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.85;
-  color: var(--body-soft);
+  color: var(--ink);
   margin: 0 0 12px;
 }
 .business-page .biz-form-alt .btn-ghost {
-  font-size: 15px;
+  /* ペルソナ第3周: 「先にアカウントを作成する」はスマホ・PC ともフォーム幅いっぱい（全幅） */
+  display: flex; width: 100%; justify-content: center;
+  font-size: 16px;
   /* e2e 01（mobile 375px）で 8px の横スクロール: 長いラベル＋.btn の nowrap＋左右 40px パディングで 344px になり
      版面（375−18×2=339px）を越えていた。折り返しを許し、幅は版面に収める。 */
   white-space: normal; max-width: 100%; line-height: 1.5; padding-inline: 20px; text-align: center;
@@ -643,9 +617,9 @@
 /* r5 #27: 精算ブロック内にも同じ行き先を1本置く（口座を出さずにアカウントを作る道。閲覧は審査の通過後＝M-2）。 */
 .business-page .biz-bank-alt {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.85;
-  color: var(--body-soft);
+  color: var(--ink);
   margin: 0 0 18px;
 }
 .business-page .biz-bank-alt a {
@@ -654,6 +628,33 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* ペルソナ第7周: 料金・開示請求の問い合わせ導線（FAQ・フォーム冒頭・口座ブロック直前で共通の文字リンク） */
+.business-page .biz-ask-link {
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.business-page .biz-form-ask {
+  font-family: var(--ui);
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--ink);
+  margin: 0 0 14px;
+}
+/* 口座ブロックの直前に置く運営者の要約1行（誰が運営し、氏名・住所は請求で開示されるか） */
+.business-page .biz-bank-operator {
+  font-family: var(--ui);
+  font-size: 16px;
+  font-weight: 600; /* ペルソナ第14周（田中③）: 口座入力の前に目に入るよう、左線の帯・太字にした（旧: 小さい灰色の1文） */
+  line-height: 1.85;
+  color: var(--ink);
+  background: var(--pale-2);
+  border-left: 3px solid var(--blue);
+  padding: 12px 16px;
+  margin: 8px 0 18px;
+}
+.business-page .biz-bank-operator .biz-ask-link { margin-left: .5em; white-space: nowrap; }
 .business-page .biz-form-group + .biz-form-group,
 .business-page .biz-form-group + .biz-bank-section {
   margin-top: 8px;
@@ -671,19 +672,14 @@
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
+/* ペルソナ第3周: 節番号の黒いタイルをやめ、藍の数字だけ（.tp-step-n・.biz-step-n と同じ） */
 .business-page .biz-form-heading > span {
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--white);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--goth);
-  font-size: 15px;
-  font-weight: 600;
+  font-family: var(--num);
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--primary);
 }
 /* 振込先の白箱は段の 3 つ目。箱の中では上ヘアラインが二重線になるので外す。 */
 .business-page .biz-bank-section .biz-form-heading {
@@ -706,29 +702,31 @@
   pointer-events: none;
 }
 .business-page .select-wrap select { padding-right: 40px; cursor: pointer; }
-.business-page .check-field {
+.business-page .check-field { margin-bottom: 28px; }
+/* ペルソナ第4周: チェック箱と文章を 1 つの <label>（高さ 44px 以上・全幅）にし、押せる範囲を広げた。 */
+.business-page .check-label {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 28px;
-}
-.business-page .check-field input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  margin-top: 3px;
-  accent-color: var(--blue);
-  cursor: pointer;
-}
-.business-page .check-field label {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--ink);
   line-height: 1.75;
   cursor: pointer;
 }
-.business-page .check-field.has-error label { color: var(--danger); }
-.business-page .check-field label a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.business-page .check-label input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.business-page .check-field.has-error .check-label { color: var(--danger); }
+.business-page .check-label a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 /* R4 E.2-4: 送信ボタンと注記が近すぎて注記が押下領域の付属物に見えていた。
    両者の間を広げ、注記が独立した1行として同一視野に残るようにする（文言は変えない）。 */
 .business-page .submit-area {
@@ -759,7 +757,7 @@
 .business-page .btn-submit:hover { opacity: .8; }
 .business-page .btn-submit:disabled { opacity: .6; cursor: not-allowed; }
 .business-page .btn-submit .biz-send-ic { width: 20px; height: 20px; }
-.business-page .submit-note { font-size: 15px; color: var(--body-soft); text-align: center; line-height: 1.75; }
+.business-page .submit-note { font-size: 16px; color: var(--ink); text-align: center; line-height: 1.75; }
 
 /* 送信完了 */
 .business-page .thanks { text-align: center; padding: 56px 32px; }
@@ -817,9 +815,8 @@
     margin-top: 0;
     margin-bottom: 0;
   }
-  .business-page .biz-stats .inner { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
-  .business-page .stat-item:last-child { grid-column: span 2; }
-  .business-page .biz-reason-grid { grid-template-columns: 1fr; gap: 36px; }
+  /* ペルソナ第7周: 2列＋最後の1つが span 2 の「2＋1」だと、4都県の行が「東京・千葉・埼玉・／神奈川」と折れた。1列に積む。 */
+  .business-page .biz-stats .inner { grid-template-columns: 1fr; gap: 20px; }
   /* モデルケースは 1 列。
      R4 r4 #5: 140px 肖像との 2 カラムでは見出しの幅が足りず「リユースショッ／プ みなも（仮名）」と
      カタカナが語中で割れて店名が読めなかった。肖像を上・見出しを全幅に積み替える。
@@ -834,7 +831,7 @@
      （見出し＋本文が 2 列では 3〜4 行に割れて手順として読みにくい）。 */
   .business-page .biz-flow { grid-template-columns: 1fr; gap: 0; }
   .business-page .biz-step { padding: 16px 0 18px; }
-  .business-page .biz-step-n { width: 40px; height: 40px; margin-bottom: 10px; }
+  .business-page .biz-step-n { font-size: 34px; margin-bottom: 8px; }
   .business-page .biz-req-fig { margin-bottom: 28px; }
 
   .business-page { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
@@ -860,12 +857,91 @@
 }
 @media (max-width: 640px) {
   .business-page .field-row { grid-template-columns: 1fr; }
-  .business-page .reg-card { padding: 28px 20px; }
-  .business-page .biz-assure-list > li { grid-template-columns: 1fr; gap: 6px; }
-  .business-page .biz-assure-n { padding-top: 0; }
+  .business-page .reg-card { padding: 28px 16px; }
+  /* ペルソナ第7周: カードの中の白い口座枠（入れ子）の左右余白が重なり、スマホの入力欄が狭かった。内枠の余白を削る。 */
+  /* ペルソナ第4周: 入れ子の白い枠をやめ（枠＋カードの二重の余白で入力欄が狭かった）、罫線だけにして入力欄をカード幅いっぱいにする */
+  .business-page .biz-bank-section { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 18px 0 0; }
+  .business-page .biz-regstep { grid-template-columns: 40px minmax(0, 1fr); }
+  .business-page .biz-regstep-n { font-size: 30px; }
   .business-page .biz-hero-cta .btn { width: 100%; }
 }
 
 /* 最終検査（legal）: ヒーローの人物写真に対する可視の打消し（/vendors の figcaption と同じ） */
 .business-page .biz-photo-note { margin-top: 14px; font-family: var(--ui); font-size: 15px; line-height: 1.7; color: var(--body-soft); }
 
+
+/* ============ ペルソナ第10周 ============ */
+/* ⑤ モデルケースの注記・節末の2文が細字で小さかった → 16px・本文色・weight 500（共通 .model-note は layer のため、ページ CSS が勝つ） */
+.business-page .model-note,
+.business-page .vc-bids,
+.business-page .vc-terms { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.85; } /* ペルソナ第11周: 注記は本文なので 400 に戻した */
+/* ④ PC だけ改行（スマホでは外す） */
+.business-page .pc-br { display: none; }
+@media (min-width: 860px) {
+  .business-page .pc-br { display: inline; }
+  /* ⑥ ヒーロー右の写真: 左列の高さに合わせて伸ばし、下の空白（約250px）を詰める */
+  .business-page .biz-hero-fig { align-self: stretch; display: flex; flex-direction: column; }
+  .business-page .biz-hero-fig img { flex: 1 1 auto; min-height: 0; height: 100%; aspect-ratio: auto; object-fit: cover; }
+}
+/* ① フォーム冒頭の2つの導線: ボタンと文字リンクの間を 16px 以上空ける */
+.business-page .biz-form-alt__ask { display: inline-block; margin-top: 20px; }
+.business-page .biz-regflow-ask { margin-top: 12px; } /* ペルソナ第11周: 直上の .biz-regflow-note（ボタンの説明）と近づけた */
+
+
+/* ============ ペルソナ第11周 ============ */
+/* ② 「架空」の表示をページ上端の注記（.model-note）に一本化。スマホ（859px 以下）ではカードの札と（仮名）を隠す */
+@media (max-width: 859px) {
+  .business-page .vc-card .case-assume,
+  .business-page .vc-card .vc-alias { display: none; }
+}
+/* ④ ヒーローの運営主体の1行（運営者情報へのリンク付き） */
+.business-page .biz-hero-operator {
+  font-family: var(--ui);
+  font-size: 15px;
+  line-height: 1.85;
+  color: var(--ink);
+  margin: 10px 0 0;
+  max-width: 40em;
+}
+.business-page .biz-hero-operator a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+
+/* ============ ペルソナ第12周 ============ */
+/* 節間の空白をそろえる（同じ地の節が続く箇所は、上の節の下 padding と下の節の上 padding が積もって約200px になっていた）。
+   ・モデルケース → 「登録から引き取りまでの流れ」: 節末の注記の下余白（約49px）を外し、次の節の上 padding（104px）だけにする
+   ・「流れ」→「登録要件」: 上の節の下 padding を外し、次の節の上 padding（104px）だけにする */
+.business-page .vc-cases .vc-terms { margin-bottom: 0; }
+.business-page #signup-flow { padding-bottom: 0; }
+/* 口座ブロックの説明の中の「よくある質問『買取代金は…』」が押せると分かるよう、下線・--blue のリンクにする */
+.business-page .biz-bank-lead a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+/* スマホの同意チェック: 箱を 28px に（ラベル全体が押せるのは従来どおり。.check-label が 44px 以上・全幅） */
+@media (max-width: 560px) {
+  .business-page .check-label input[type="checkbox"] { width: 28px; height: 28px; margin-top: 0; }
+}
+
+/* ============ ペルソナ第13周 ============ */
+/* ① 申込フォーム手前の案内: 主＝下の申込フォーム、従＝先にアカウントだけ作る。冒頭の1行を濃く（--ink・600）して主従を示す */
+.business-page .biz-form-alt .biz-form-alt__lead { color: var(--ink); font-weight: 600; margin-bottom: 6px; }
+/* ② ヒーローのリード: スマホで 14.5px だったため 16px にし、本文色・pretty にそろえる（行頭「し、」・最終行「ます。」だけを避ける） */
+.business-page .biz-hero .hero-sub { font-size: 16px; color: var(--ink); text-wrap: pretty; }
+/* ③ モデルケースの「※ 店舗名・人物はすべて架空です…」注記: 淡い地の帯枠にして、カードの上に1回だけ置く（節末の .vc-terms は対象外） */
+.business-page .vc-cases .model-note:not(.vc-terms) {
+  background: var(--pale-2);
+  border-left: 3px solid var(--blue);
+  border-radius: 0;
+  padding: 14px 18px;
+  margin: 0 0 28px;
+}
+
+/* ============ ペルソナ第15周 ============ */
+/* 節末の2文（入札数・現物確認）: 小見出し付きの帯。カード群の「ポイント」の付け足しに見えないよう、カードから 40px 以上離し、淡い地・左罫で別の塊にする */
+.business-page .vc-after {
+  margin-top: clamp(40px, 5vw, 56px);
+  background: var(--pale-2);
+  border-left: 3px solid var(--blue);
+  padding: 16px 20px;
+  max-width: var(--maxw-text);
+}
+.business-page .vc-after__label { font-family: var(--ui); font-size: 15px; font-weight: 700; color: var(--ink); margin: 0 0 6px; }
+.business-page .vc-after .vc-bids,
+.business-page .vc-after .vc-terms { margin: 0 0 6px; max-width: none; background: none; border: 0; padding: 0; }
+.business-page .vc-after .vc-terms { margin-bottom: 0; }

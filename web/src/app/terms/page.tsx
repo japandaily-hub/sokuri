@@ -17,21 +17,21 @@ export const metadata: Metadata = publicPageMetadata({
  *  ref を該当条へのページ内リンクにする（tb-* は TermsTabs が業者ペインを開いてから送る）。 */
 const POINTS: { no: string; lead: string; body: string; ref: string; href: string }[] = [
   {
-    no: "01",
+    no: "1",
     lead: "カタヅケの利用料は0円です（業者との取引にかかる費用は業者ごとに異なります）。",
     body: "出品からお断りまで、カタヅケからユーザーに利用料を請求することはありません。",
     ref: "ユーザー利用規約 第6条",
     href: "#tu-6",
   },
   {
-    no: "02",
+    no: "2",
     lead: "連絡が来るのは、選んだ1社だけです。",
     body: "詳細住所と連絡用のメールアドレスは、交渉が成立した業者にのみ開示されます。氏名・電話番号を業者に開示することはありません。",
     ref: "ユーザー利用規約 第5条",
     href: "#tu-5",
   },
   {
-    no: "03",
+    no: "3",
     lead: "業者を選ぶ前なら、取り下げできます。",
     body: "入札の受付は、ユーザーが業者を選んだ時点で終了します。それまでは出品を取り下げることができます。",
     ref: "ユーザー利用規約 第4条",
@@ -42,7 +42,7 @@ const POINTS: { no: string; lead: string; body: string; ref: string; href: strin
        /legal を読まないと分からなかった。文言はトップの料金節（page.tsx の .fz-caution）と
        /faq の既存文言と同じ範囲に留める（無条件の解約権を新たに書かない）。根拠は
        「ユーザーの同意なく一方的に減額できない」＝業者利用規約 第5条。 */
-    no: "04",
+    no: "4",
     lead: "金額のご相談に納得できなければ、お断りできます。",
     body: "訪問時の現物確認で写真と状態が違えば、業者から金額のご相談が届くことがあります。同意しない場合は取引をお断りでき、お断りに費用はかかりません。",
     ref: "業者利用規約 第5条",
@@ -59,7 +59,7 @@ export default function TermsPage() {
           <span className="legal-head__en">TERMS</span>
           <h1>利用規約</h1>
           <p className="legal-head__meta">
-            制定・施行：2026年4月1日　最終改定：2026年10月6日
+            <span className="nw-date">制定・施行：2026年4月1日</span>　<span className="nw-date">最終改定：2026年10月6日</span>
           </p>
           {/* ラウンド4 指摘（Med・業者視点）: 本ページは着地時にユーザー利用規約のペインが
               開くため、/business の同意チェックから来た業者が「同意対象の業者利用規約」に

@@ -3,6 +3,7 @@
 import "./vendors.css";
 
 import Link from "next/link";
+import { ListingCta } from "@/components/kdz/ListingCta";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { AppHeader } from "@/components/kdz/AppHeader";
@@ -44,6 +45,20 @@ function ReviewPolicy() {
   );
 }
 
+/**
+ * 出品の入口（components/kdz/ListingCta）。直上の1行は、入札が届かない場合の逃げ道。
+ * 根拠: faq/page.tsx・legal/page.tsx（業者を選ぶ前なら、いつでも出品を取り下げられる）。
+ */
+function VendorListingCta() {
+  return (
+    <ListingCta
+      className="vd-listing-cta"
+      noteClassName="vd-listing-cta__note"
+      lead={<p className="vd-listing-cta__withdraw">入札が届かない場合は、業者を選ぶ前なら、いつでも出品を取り下げられます。</p>}
+    />
+  );
+}
+
 function VendorStaticInfo({ showSample }: { showSample: boolean }) {
   return (
     <section className="vd-sample" aria-labelledby="vd-static-h">
@@ -57,10 +72,9 @@ function VendorStaticInfo({ showSample }: { showSample: boolean }) {
           <b>一斉の営業電話なし</b>
           連絡できるのは、ユーザーが選んだ1社だけです。選ばれなかった業者に連絡先は渡りません。
         </li>
-        <li>
-          <b>特定商取引法の遵守</b>
-          訪問買取における法定書面の交付など、特定商取引法の遵守を審査時に確認します。
-        </li>
+        {/* ペルソナ第7周: 「特定商取引法の遵守を審査時に確認」は削除。運営の審査画面・API に確認項目が無く
+            （business/page.tsx REQUIREMENTS の N-6 コメントと同じ判断。根拠: operator/profile/page.tsx:559「運営が許可証を確認・審査します」）、
+            実態は許可証の画像と許可番号の確認だけのため。 */}
       </ul>
       {showSample ? (
         <>
@@ -88,14 +102,7 @@ function VendorStaticInfo({ showSample }: { showSample: boolean }) {
               </span>
             </li>
           </ul>
-          {/* r5 #33: 掲載0件の説明を読み終えた業者の次の一手を、ページ末尾の小さな
-              テキストリンクからこの位置の通常ボタンへ移す（末尾の .vd-join は削除）。 */}
-          <p className="vd-sample-cta">
-            {/* 第3周 PDCA（AD）: 空状態の「出品する」と同じ強さの藍ボタンが2つ並んでいた。主導線は出品なので、こちらは枠線ボタンに下げる */}
-            <Link href="/business" className="btn btn-ghost">
-              業者登録の詳細を見る
-            </Link>
-          </p>
+          {/* ペルソナ第4周: 「業者登録の詳細を見る」は、ここ（説明の末尾）から冒頭の注記（.vd-notice）の直後へ移した（掲載業者が0社のとき、業者はまず登録の入口を探すため）。 */}
         </>
       ) : null}
     </section>
@@ -146,7 +153,7 @@ export default function VendorListPage() {
             <h1>登録業者一覧</h1>
             <p>
               {isEmpty
-                ? "古物商許可番号を確認し、運営が承認した業者のみを掲載します。現在、掲載中の業者はありません。"
+                ? "古物商許可番号を確認し、運営が承認した業者のみを掲載します。"
                 : error
                   ? /* R4 r4 #1: 取得できていない状態で「承認した業者です」と断定すると、
                        掲載0件でも「承認済みの業者が並んでいる」と読める。ただし取得失敗時は
@@ -161,9 +168,22 @@ export default function VendorListPage() {
           {/* r5 #24: 掲載0件・取得失敗のどちらでも「買い手が1社も見えない」状態になるため、
               帯の直下に出品できることを常設する（審査の通過順に入札が入る、という既存方針の再掲）。 */}
           {error || isEmpty ? (
+            <>
+            {/* ペルソナ第11周（美咲）は取り下げの一文を箱の先頭に足したが、ペルソナ第12周: 直下の太字（VendorListingCta の
+                .vd-listing-cta__withdraw「入札が届かない場合は、業者を選ぶ前なら、いつでも出品を取り下げられます。」）と内容が重なり、
+                箱が5行になったため外した。取り下げの一文は太字の1か所だけにし、箱は元の趣旨（出品できる・入札の入り方）に戻した。 */}
             <p className="vd-notice">
               業者の掲載前でも出品できます。審査を通過した業者から順に、入札に参加できるようになります。
             </p>
+            {/* ペルソナ第10周: 枠線ボタン「業者登録の詳細を見る」は1画面目で売りたい人の入口より先に出て主役が分散したため、
+                文字リンク「業者の方はこちら →」に下げた。
+                ペルソナ第11周: 売りたい人向けの箱の中に業者向けの導線が混ざって見えたため、箱の外・直下の独立した1行にした（ページ末尾にも同じ行き先を置く）。 */}
+            {isEmpty ? (
+              <p className="vd-biz-below">
+                <Link href="/business" className="vd-biz-link">業者の方はこちら →</Link>
+              </p>
+            ) : null}
+            </>
           ) : null}
           {/* r3 是正: 戻るリンクは末尾（.vd-join の下）へ移した。ページ先頭の最初の導線が
               「戻る」になっていたため、本文はリード文から始める。 */}
@@ -214,9 +234,7 @@ export default function VendorListPage() {
               r5 #14 の「主導線はボタン・再読み込みはテキスト」という序列は維持する。 */}
           {error ? (
             <div className="vd-next">
-              <Link href="/create" className="btn btn-primary">
-                出品する
-              </Link>
+              <VendorListingCta />
               <Link href="/business" className="btn btn-ghost">
                 業者登録（審査制）について
               </Link>
@@ -241,23 +259,21 @@ export default function VendorListPage() {
             <>
               {/* 第6周 PDCA（田中さん）: 題は「登録業者一覧」なのに一覧の枠がどこにもなく、0件だと一目で分からなかった。
                   一覧が入る位置に件数の行を置く（取得成功で0件のときだけ描く。.vd-empty の上罫と二重にならないよう枠の外に置く）。 */}
-              <p className="vd-empty-count">
-                掲載中の業者<b>0社</b>
-              </p>
+              {/* ペルソナ第7周: 「0社」の28px太字は空を最も強く見せていた。数字の強調をやめ、事実の1文を
+                  リードとして本文の大きさで示す（0社であることは隠さない。帯のリードにあった同文はここへ移した）。 */}
+              <p className="vd-empty-lead">現在、掲載中の業者はありません。</p>
               <section className="vd-empty" aria-label="掲載中の業者">
                 <RevealLines as="h2" className="vd-empty-title" lines={["いま出品した場合"]} />
                 {/* p4（美咲さん・田中さん）: 見出しが帯の .vd-notice と同じことを言っていた。0件の今に出品すると
                     どうなるかを書く。知らせ方は /cases/[id] の入札0件の案内、取り下げは /terms の要点
                     （業者を選ぶ前なら取り下げ可）、利用料はトップの料金節と同じ範囲に留める */}
                 <p className="vd-empty-text">
-                  業者から入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。業者を選ぶ前なら、いつでも出品を取り下げられます。カタヅケの利用料はかかりません。
+                  業者から入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。カタヅケの利用料はかかりません。
                 </p>
                 {/* r5 #1/#24: 同じ文が帯の直下（.vd-notice）に出るため、ここでは繰り返さない。
                     業者向けの導線は「掲載時に表示する項目」の末尾（.vd-sample-cta）に1本だけ置く。 */}
                 <div className="vd-empty-cta">
-                  <Link href="/create" className="btn btn-primary btn-lg">
-                    出品する
-                  </Link>
+                  <VendorListingCta />
                 </div>
               </section>
             </>
@@ -319,6 +335,13 @@ export default function VendorListPage() {
               エラーカードのボタン（業者登録（審査制）について）と「掲載時に表示する項目」末尾の
               ボタン（業者登録の詳細を見る）と重複していたため削除した。
               一覧が1件以上あるときの業者導線はヘッダー・フッターが持つ。 */}
+
+          {/* ペルソナ第10周: 業者向けの文字リンクをページ末尾にも置く（戻る導線の直前）。 */}
+          {isEmpty ? (
+            <p className="vd-biz-foot">
+              <Link href="/business" className="vd-biz-link">業者の方はこちら →</Link>
+            </p>
+          ) : null}
 
           {/* 戻る導線はページ末尾（r3 是正） */}
           {signedIn ? (

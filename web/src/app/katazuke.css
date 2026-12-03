@@ -99,15 +99,21 @@
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;}
 /* 見本 v12 の組版：17px・行送り1.85・字間0。角ゴなので antialiased を使う。
    globals.css @layer base の "palt" は components レイヤーのこちらが normal で上書きする。 */
-body{font-family:var(--sans);color:var(--body);background:var(--paper);
+body{font-family:var(--sans);color:var(--ink);background:var(--paper);
   font-size:17px;line-height:1.85;font-weight:400;letter-spacing:0;
   font-feature-settings:normal;
+  /* ペルソナ第13周: 小さいカナ・長音が行頭に来る「フラッシ／ュ」を防ぐ（禁則を厳格に。継承されるので全ページに効く） */
+  line-break:strict;
   text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}
 img{display:block;max-width:100%;}
 a{color:inherit;text-decoration:none;}
 h1,h2,h3,h4,h5{font-family:var(--head);color:var(--ink);font-weight:700;
   line-height:1.5;letter-spacing:.02em;text-wrap:balance;word-break:auto-phrase;}
 p,li{text-wrap:pretty;}
+/* ペルソナ第13周: 「カタヅ／ケ」「事／業者」「正／直」「数／枚」と語の途中で折れるのを全ページで文節単位にする（Chrome/Edge。
+   未対応ブラウザは従来どおり）。ページ別の個別指定（auto-phrase・keep-all・break-word）は要素＋クラスで詳細度が高いので優先され、
+   矛盾しない。FAQ の回答だけは例外（faq.css で normal に戻す）。 */
+p,li,dd,td,a{word-break:auto-phrase;}
 strong{font-weight:600;color:var(--ink);}
 ::selection{background:rgba(var(--primary-rgb),.16);color:var(--ink);}
 /* :focus-visible は globals.css の @layer base に集約（重複定義を排除。挙動は同一） */
@@ -187,7 +193,7 @@ section:has(> .vt){position:relative;}
 .eyebrow::before{content:"";display:block;width:24px;height:1px;background:currentColor;}
 .section-head{margin:0 0 clamp(36px,4.5vw,56px);text-align:left;}
 .section-head h2{font-size:clamp(28px,3.6vw,42px);margin-top:16px;color:var(--ink);line-height:1.5;max-width:28em;}
-.section-head .sub{font-size:17px;color:var(--body);margin-top:16px;line-height:1.85;max-width:30em;}
+.section-head .sub{font-size:17px;color:var(--ink);margin-top:16px;line-height:1.85;max-width:30em;}
 
 /* ---------- ボタン（見本 v12：高さ56px・角丸 --radius・角ゴ700。hover は色だけを動かす） ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;
@@ -278,7 +284,7 @@ section:has(> .vt){position:relative;}
 
 /* コピー・写真は blob より前面に */
 
-.hero-sub{font-size:16px;color:var(--body);margin-top:22px;max-width:30em;line-height:2;}
+.hero-sub{font-size:16px;color:var(--ink);margin-top:22px;max-width:30em;line-height:2;}
 .hero-cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px;}
 
 /* ヒーロー写真：円形にしない（四隅の情報を落とさないため） */
@@ -369,7 +375,7 @@ section:has(> .vt){position:relative;}
    ============================================================ */
 .auction{background:var(--white);color:var(--ink);overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
 .auction .section-head h2{color:var(--ink);}
-.auction .section-head .sub{color:var(--body);}
+.auction .section-head .sub{color:var(--ink);}
 .auction .eyebrow{color:var(--primary);}
 
 .auc-figure{border-radius:var(--radius);overflow:hidden;background:var(--pale);box-shadow:none;aspect-ratio:16/10;}
@@ -431,23 +437,39 @@ section:has(> .vt){position:relative;}
    その場合ここの max-height:0 が効き続け、open でも高さ 0 にクリップされて回答が1問も出ない。
    トップの <FaqAccordion> は inline の max-height を当てるので上の規則はそのまま残す。 */
 .faq-page .faq-a{max-height:none;}
-.faq-a-inner{padding:0 4px 22px 36px;font-size:15px;color:var(--body);line-height:1.9;}
+.faq-a-inner{padding:0 4px 22px 36px;font-size:15px;color:var(--ink);line-height:1.9;}
 
 /* ============================================================
    フッター — 白地・上ヘアライン（導線は不変）
    ============================================================ */
 .footer{background:var(--paper);color:var(--body-soft);border-top:1px solid var(--line);
-  padding:clamp(48px,6vw,72px) 0 36px;font-size:15px;}
+  padding:clamp(48px,6vw,72px) 0 36px;font-size:16px;}
+/* ペルソナ第7周: フッターの文字 15px → 16px（高齢のペルソナ「フッター全体が読めない」）。
+   語中で折れる「マッチ／ング」「…に基づく／表記」は word-break:auto-phrase で文節単位にする。 */
+.footer ul a{word-break:auto-phrase;text-wrap:pretty;}
+/* ペルソナ第10周: スマホで「特定商取引法に基づく／表記」「東京・／千葉」と2字だけ落ちる折れが出た。
+   リンクは balance で行の長さをそろえ（短いリンクは1行のまま）、地名のまとまり .nw は折り返さない。
+   長いリンク（12字・約192px）は列幅（約150px）を超えるので nowrap にはしない。 */
+.footer a{word-break:auto-phrase;}
+.footer ul a{text-wrap:balance;}
+.footer .nw{white-space:nowrap;}
+/* ペルソナ第13周: 「特定商取引法に基づく表記」は2行に割れず1行にする（上の第10周の記述は更新）。12字 ≒ 192px が入るよう
+   「カタヅケについて」の列（4番目）だけ最小幅 192px にした（下の .footer-grid）。860px 以下は2列で 148px しか無いので
+   その列を全幅（下の @media）にする。 */
 /* ラウンド5 指摘（1/2/3）: 「業者の方へ」列を新設したので 4 列 → 5 列（ロゴ列＋4ナビ列）。
    ナビ列は minmax(0,1fr) で等幅にし、「特定商取引法に基づく表記」等の長いラベルは列内で折り返す
    （1fr だけだと最小内容幅で列が膨らみロゴ列が潰れる）。860px 以下は 2 列のまま（下の @media）。 */
-.footer-grid{display:grid;grid-template-columns:1.4fr repeat(4,minmax(0,1fr));gap:clamp(22px,2.4vw,32px);}
+/* ペルソナ第12周: 説明文（.about）が PC で幅 約260px の列に入り、7行の短い行に割れていた。
+   .about に text-wrap:balance は掛けていない（pretty のみ。下の 482 行）。原因は列の狭さ。
+   ロゴ列を 1.4fr → 1.6fr にして 5 行前後に収める。
+   ペルソナ第13周: 4番目の列（カタヅケについて）は最小 192px（nowrap の「特定商取引法に基づく表記」のため）。 */
+.footer-grid{display:grid;grid-template-columns:1.6fr minmax(0,1fr) minmax(0,1fr) minmax(192px,1.3fr) minmax(0,1fr);gap:clamp(22px,2.4vw,32px);}
 .footer-logo img{height:40px;filter:none;opacity:1;}
 
-.footer .about{margin-top:16px;line-height:1.9;max-width:30em;color:var(--body-soft);font-size:15px;}
+.footer .about{margin-top:16px;line-height:1.9;max-width:30em;color:var(--body-soft);font-size:16px;}
 /* 列見出しは丸ゴ 700 の和文（英字の大文字ラベルはやめた） */
 .footer h5{color:var(--ink);font-family:var(--head);font-weight:700;
-  font-size:15px;letter-spacing:.04em;margin-bottom:14px;}
+  font-size:16px;letter-spacing:.04em;margin-bottom:14px;}
 .footer ul{list-style:none;display:flex;flex-direction:column;gap:9px;}
 /* R4 ラウンド4 指摘（1）: 「フッターのリンクが未訪問の青と訪問済みの茶／紫で3色に見える」。
    実測（local5/tiles/contact__desktop_02.png のグリフ最暗部 ≒ rgb(100,110,130)）では色は
@@ -460,9 +482,19 @@ section:has(> .vt){position:relative;}
 .footer-bottom a,.footer-bottom a:link,.footer-bottom a:visited,
 .footer .about a,.footer .about a:link,.footer .about a:visited{color:var(--body-soft);}
 .footer-bottom{margin-top:40px;padding-top:24px;border-top:1px solid var(--line);
-  display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:center;text-align:center;
-  color:var(--body-soft);font-size:15px;}
-@media(max-width:860px){.footer-grid{grid-template-columns:1fr 1fr;gap:28px;}}
+  display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:flex-start;text-align:left;
+  /* ペルソナ第11周: 「順」の橙の線は等倍撮影時のサブピクセル描画のにじみで、ページの不具合ではない（3倍で撮ると出ない）。
+     第10周で入れた will-change:transform と font-smoothing は効果が無く合成レイヤーが増えるだけなので外した。
+     文字は 16px（ほかの本文と同じ）のまま。 */
+  color:var(--body-soft);font-size:16px;}
+/* ペルソナ第7周（AD）: フッター下段だけ中央そろえだったのを、ほかの列と同じ左そろえにした */
+@media(max-width:860px){.footer-grid{grid-template-columns:1fr 1fr;gap:28px;}
+  /* 8周目: ロゴと説明文の列が2列の片側に押し込まれ、説明文が6行に折れていた（依頼者）。全幅にする */
+  .footer-grid > :first-child{grid-column:1 / -1;}
+  /* ペルソナ第13周: 「特定商取引法に基づく表記」（nowrap・約192px）が2列の片側（約148px）に収まらないので全幅にする */
+  .footer-grid > :nth-child(4){grid-column:1 / -1;}}
+/* 8周目（AD）: 説明文の「片付け買／取。」の語中の折れ。文節で折り返す */
+.footer .about{word-break:auto-phrase;text-wrap:pretty;}
 
 /* ============================================================
    追従CTA（モバイル）
@@ -581,5 +613,5 @@ img[data-ph]{position:relative;}
 /* 写真を持つページ冒頭の見出し区画（帯の上に文字を重ねる .hero-band の代わり）。地は生成りのまま */
 .kdz-lead{padding-block:clamp(40px,6vw,72px) 0;}
 .kdz-lead h1,.kdz-lead h2{color:var(--ink);font-weight:600;font-size:clamp(28px,3.6vw,42px);line-height:1.5;margin-top:16px;}
-.kdz-lead p{max-width:34em;margin-top:12px;color:var(--body);line-height:1.9;}
+.kdz-lead p{max-width:34em;margin-top:12px;color:var(--ink);line-height:1.9;}
 .kdz-strip{padding-block:clamp(20px,3vw,32px) clamp(24px,4vw,48px);}

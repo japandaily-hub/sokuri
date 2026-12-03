@@ -6,14 +6,16 @@
  * 罫線を減らし余白で区切る。.faq-cats と .faq-side は sticky なので、
  * .faq-page / .faq-body / .container に overflow を書かない。 */
 
+/* ペルソナ第9周: ページの地は白ではなく --paper（サイト全体の地）にそろえる。
+   .faq-searchbar / .faq-lead / .faq-cats / .faq-item の白地も同じ理由で --paper に。入力欄・札だけは白のまま。 */
 .faq-page {
-  background: var(--white);
+  background: var(--paper);
 }
 
 /* 見出し（h1）は文字だけ。検索窓はリード文の下に置く（DOM 順: 見出し・リード文 → 検索窓）。
    写真・イラストは置かない（手持ち写真の使い方の方針）。検索窓の上は余白だけで切り、ヘアラインは置かない。 */
 .faq-page .faq-searchbar {
-  background: var(--white);
+  background: var(--paper);
   padding: clamp(16px, 2vw, 24px) 0 clamp(12px, 1.4vw, 18px);
 }
 .faq-page .faq-search-wrap {
@@ -26,13 +28,14 @@
   padding: 13px 46px 13px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 15px;
+  /* ペルソナ第7周: 補足の小さい文字を 16px 以上・濃い本文色に（以下、15px→16px / --body-soft→--body は同じ理由） */
+  font-size: 16px;
   font-family: var(--ui);
   color: var(--ink);
   background: var(--white);
   transition: border-color .2s;
 }
-.faq-page .faq-search::placeholder { color: var(--body-soft); }
+.faq-page .faq-search::placeholder { color: var(--body); opacity: 1; }
 .faq-page .faq-search:focus { border-color: var(--primary); }
 .faq-page .faq-search-icon {
   position: absolute;
@@ -50,31 +53,31 @@
 }
 .faq-page .faq-search-clear {
   position: absolute;
-  right: 12px;
+  right: 2px;
   top: 50%;
   transform: translateY(-50%);
   background: none;
   border: 0;
   border-radius: var(--radius-s);
-  width: 24px;
-  height: 24px;
+  width: 44px;
+  height: 44px;
   cursor: pointer;
   display: none;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 20px;
+  color: var(--body);
   line-height: 1;
 }
 .faq-page .faq-search-clear.show { display: flex; }
 
 /* 見出し＋リード文の面。下は検索窓が続くので詰める。 */
 .faq-page .faq-lead {
-  background: var(--white);
+  background: var(--paper);
   padding: clamp(40px, 6vw, 72px) 0 0;
 }
 .faq-page .faq-lead p {
-  font-size: 15px;
+  font-size: 16px;
   color: var(--body);
   line-height: 1.9;
   max-width: 640px;
@@ -83,10 +86,10 @@
 /* 件数は検索窓の直下（操作した場所）に出す。min-height で入力前後の行送りを固定する */
 .faq-page .search-hint {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   margin-top: 10px;
-  min-height: 20px;
+  min-height: 24px;
 }
 
 /* ---------- カテゴリチップ（859px 以下のみ。デスクトップはサイドバーに一本化） ---------- */
@@ -98,7 +101,7 @@
   border-bottom: 1px solid var(--line-soft);
   position: sticky;
   top: 73px;
-  background: var(--white);
+  background: var(--paper);
   z-index: 20;
 }
 .faq-page .faq-cats-inner {
@@ -106,25 +109,26 @@
   gap: 8px;
   align-items: center;
 }
+/* ペルソナ第7周: 絞り込みタブは高さ 48px 以上・16px・本文色。行頭の汎用アイコンは撤去（文字だけ） */
 .faq-page .cat-chip {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  padding: 7px 14px;
+  min-height: 48px;
+  padding: 8px 16px;
   border-radius: 0;
   border: 1px solid var(--line);
   background: var(--white);
-  color: var(--body-soft);
+  color: var(--body);
   cursor: pointer;
   transition: border-color .2s, color .2s;
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
   flex: 0 0 auto;
 }
 .faq-page .cat-chip:hover { border-color: var(--primary); color: var(--primary); }
 .faq-page .cat-chip.active { background: var(--primary); border-color: var(--primary); color: var(--white); }
-.faq-page .cat-chip .ic { font-size: 15px; stroke-width: 1.8; }
 
 /* ---------- コンテンツレイアウト ---------- */
 /* 本文は共通 .section（padding 上下 clamp(72px,9vw,128px)）の中。
@@ -132,9 +136,15 @@
    下の余白はフッター前の間合いなのでそのまま。 */
 .faq-page .section { padding-top: clamp(24px, 4vw, 40px); }
 
+/* ペルソナ第11周: PC は本文列を最大 700px に絞り（回答の 1 行が 60 字を超えない）、左のカテゴリ列との余白も詰める
+   （.faq-main の左余白 48px → 32px）。 */
 .faq-page .faq-body {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  /* ペルソナ第12周: 220px＋700px だと 1140px の枠の右に約 170px の空きが残り、左に寄って見えた（和子・美咲）。
+     左の列を clamp(220px,24vw,280px) に広げ、本文列の上限を 820px にして枠いっぱい（約 1100px）に使う。
+     820px でも回答の本文は 左余白 36px を引いて約 46 字／行（max-width:54em の内側）で、第11周の「1行 60 字以内」は守る。
+     861〜1000px 付近は 24vw が 220px 以下になるので従来と同じ幅。 */
+  grid-template-columns: clamp(220px, 24vw, 280px) minmax(0, 820px);
   gap: 0;
   align-items: start;
 }
@@ -146,10 +156,10 @@
 }
 .faq-page .faq-side-title {
   font-family: var(--goth);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: .1em;
-  color: var(--body-soft);
+  color: var(--body);
   margin-bottom: 12px;
 }
 .faq-page .faq-side-link {
@@ -157,10 +167,11 @@
   align-items: center;
   gap: 10px;
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  color: var(--body-soft);
+  color: var(--body);
   text-decoration: none;
+  min-height: 48px;
   padding: 9px 12px;
   border-radius: var(--radius);
   transition: color .15s, background .15s;
@@ -169,11 +180,6 @@
   border: none;
   width: 100%;
   text-align: left;
-}
-.faq-page .faq-side-link .ic {
-  font-size: 16px;
-  stroke-width: 1.6;
-  flex-shrink: 0;
 }
 .faq-page .faq-side-link:hover { background: var(--pale-2); color: var(--primary); }
 .faq-page .faq-side-link.active { background: var(--pale); color: var(--primary); }
@@ -191,7 +197,7 @@
 }
 
 .faq-page .faq-main {
-  padding: 8px 0 32px clamp(28px, 4vw, 48px);
+  padding: 8px 0 32px clamp(20px, 2.5vw, 32px);
   border-left: 1px solid var(--line-soft);
 }
 
@@ -203,22 +209,7 @@
   gap: 12px;
   margin-bottom: 12px;
 }
-/* 見出しアイコンは地なしの線だけ（黒地36pxの角箱は管理画面のように重いため。2026-11-19 ペルソナ評価）。 */
-.faq-page .faq-section-icon {
-  width: 20px;
-  height: 20px;
-  background: none;
-  border: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.faq-page .faq-section-icon .ic {
-  font-size: 20px;
-  color: var(--blue);
-  stroke-width: 1.6;
-}
+/* ペルソナ第7周: 見出し前のアイコン（.faq-section-icon）は撤去。見出しは文字だけ。 */
 /* カテゴリ見出しは <h2>（h1「よくある質問」の直下の階層）。
    見出し要素にしないと見出しジャンプでカテゴリ間を移動できず WCAG 1.3.1 に落ちるため、
    マークアップ側を h2 に直した。字面は font-family/size/weight をここで明示しているので
@@ -231,8 +222,8 @@
 }
 .faq-page .faq-section-count {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   font-weight: 600;
   background: none;
   padding: 0;
@@ -242,14 +233,16 @@
    件数の隣に置く。角丸0・影0、ホバーは opacity のみ。 */
 .faq-page .faq-section-all {
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--primary);
   background: none;
   border: 0;
   border-radius: 0;
-  padding: 4px 0;
-  margin-left: 14px;
+  /* ペルソナ第7周: 高さ 48px 以上（旧 約32px。タッチ端末だけ 44px にしていた M-12 を全端末 48px に） */
+  min-height: 48px;
+  padding: 4px 4px;
+  margin-left: 6px;
   cursor: pointer;
   flex-shrink: 0;
   transition: opacity .15s;
@@ -268,12 +261,14 @@
   border-bottom: 1px solid var(--line-soft);
   border-radius: 0;
   margin-bottom: 0;
-  background: var(--white);
+  background: var(--paper);
   box-shadow: none;
 }
 
+/* ペルソナ第7周: 開閉は行全体が <button>（width:100%）。高さの下限 56px を足して、どこを押しても開くようにする */
 .faq-page .faq-q {
   width: 100%;
+  min-height: 56px;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -307,17 +302,28 @@
 .faq-page .faq-item.open .qmark { background: none; }
 
 .faq-page .faq-q-text { flex: 1; }
-/* 行末の取り残しを減らす（Q と本文） */
-.faq-page .faq-q-text,
-.faq-page .faq-a-inner {
+/* 行末の取り残しを減らす。ペルソナ第8周: auto-phrase（文節ごとの折り返し）は短い質問文だけに掛け、
+   長い回答本文は text-wrap:pretty だけにする（本文に掛けると行末がでこぼこになり短い行が出ていた） */
+.faq-page .faq-q-text {
   word-break: auto-phrase;
   text-wrap: pretty;
 }
+/* ペルソナ第14周: 回答本文を word-break:auto-phrase ＋ text-wrap:pretty に戻した（和子⑤最優先）。
+   第13周に normal へ戻したところ、スマホ（390px）で「費／用」「ユー／ザー」「出／張」「業者ご／とに」「訪問購／入」「書／面」
+   「複数の業／者」と語の途中で切れる箇所が再発した（normal は文字単位で折るため）。
+   経緯: 第8周は「右端がでこぼこ」で外し、第12周に戻し、第13周に再び外した。右端のばらつき（AD の約50px）は
+   文節単位の折りに伴う副作用なので、text-wrap:pretty（行末の取り残し・極端に短い行の抑制）と text-align:start で抑える。
+   語の途中で切れるほうが高齢の読み手には読みにくい（和子）ので、折れ位置は文節を優先する。
+   併せて React 側の protectWords で「（訪問購入）」などの短い括弧書き・「〜ません」・「カタヅケ」を折り返し禁止にしている。
+   未確認: 実機の折り返しは撮影できていない（build / dev 禁止）。auto-phrase 未対応のブラウザ（Safari・Firefox）は従来どおり。 */
+.faq-page .faq-a-inner,
+.faq-page .faq-a-inner :is(p, li, dd, td, a) { word-break: auto-phrase; }
+.faq-page .faq-a-inner { text-wrap: pretty; text-align: start; }
 .faq-page .faq-chev {
   width: 18px;
   height: 18px;
   fill: none;
-  stroke: var(--body-soft);
+  stroke: var(--body);
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -353,14 +359,46 @@
 .faq-page .faq-a-inner {
   overflow: hidden;
   min-height: 0;
-  padding: 0 4px 0 32px;
-  font-size: 15px;
+  /* ペルソナ第9周: 答えの左端を質問文の左端にそろえる（質問の button の左余白 4px ＋ Q 印 20px ＋ 隙間 12px = 36px。
+     第8周の 18px は質問文より左に出て段がずれた） */
+  padding: 0 4px 0 36px;
+  font-size: 16px;
   line-height: 1.95;
   max-width: 54em; /* PCで1行が長くなりすぎないよう約48字で折り返す */
-  color: var(--body);
+  color: var(--ink);
 }
 .faq-page .faq-item.open .faq-a-inner { padding-bottom: 22px; }
-.faq-page .faq-a-inner a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+/* リンク文字（プライバシーポリシー・お問い合わせ）は折り返さない（「プライバシ／ーポリシー」の防止。ペルソナ第9周） */
+.faq-page .faq-a-inner a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
+.faq-page .nw { white-space: nowrap; }
+/* 答えの中の段落・箇条書き・表（ペルソナ第9周）。*{margin:0} のリセット下なので段の間隔をここで持つ */
+.faq-page .faq-a-inner p + p,
+.faq-page .faq-a-inner p + ul,
+.faq-page .faq-a-inner ul + p,
+.faq-page .faq-a-inner p + table,
+.faq-page .faq-a-inner table + p { margin-top: 12px; }
+/* ペルソナ第12周: 黒い「•」をやめ、利用規約・撮影ガイドと同じ「・」の hanging（折り返し行は文字の頭にそろう）にした */
+.faq-page .faq-a-inner ul { padding-left: 1em; list-style: "・"; }
+.faq-page .faq-a-inner li + li { margin-top: 6px; }
+/* 「業者に見えるもの」の表（トップの .tp-who と同じ中身・同じ 16px。FAQ の幅に合わせて囲みは持たず上罫＋行罫だけ） */
+.faq-page .faq-who { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.7; border-top: 1px solid var(--ink); }
+.faq-page .faq-who caption { text-align: left; padding: 8px 0; font-weight: 700; color: var(--ink); }
+/* ペルソナ第10周: 項目名の列（1列目）を広げる。項目名は文節で折る（auto-phrase）。
+   ペルソナ第11周: 値の列の nowrap が原因で、スマホで右端の列が枠からはみ出し「選んだ1社だ」と切れていた。
+   nowrap を外し、表全体に overflow-wrap:anywhere（最小幅の計算にも効くので、360px でも枠内に収まる）。
+   「〜ません」だけは protectWords の nowrap の塊のまま（「見えませ／ん」を避ける）。 */
+.faq-page .faq-who { table-layout: auto; overflow-wrap: anywhere; }
+/* ペルソナ第14周（和子⑤）: 「選んだ1社のみ」の列が枠いっぱいで余白が無かった。値の列の左右余白を 4px → 8px にし、
+   項目名の列を 38% → 30% に絞って値の2列に幅を回す（項目名は auto-phrase で2行に折れてよい。1列目だけ左余白は 0 のまま左端をそろえる） */
+.faq-page .faq-who th,
+.faq-page .faq-who td { padding: 10px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.faq-page .faq-who th:first-child { padding-left: 0; }
+.faq-page .faq-who thead th { font-weight: 600; color: var(--body); }
+.faq-page .faq-who thead th:first-child,
+.faq-page .faq-who tbody th { width: 30%; word-break: auto-phrase; }
+.faq-page .faq-who tbody th { font-weight: 500; color: var(--ink); }
+.faq-page .faq-who td.is-yes { color: var(--ink); font-weight: 700; }
+.faq-page .faq-who td.is-no { color: var(--body); font-weight: 500; }
 .faq-page .faq-a-inner mark {
   background: var(--marker);
   border-radius: 0;
@@ -368,8 +406,8 @@
 }
 .faq-page .faq-a-cat {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   font-style: normal;
   display: block;
   margin-bottom: 10px;
@@ -383,14 +421,8 @@
 .faq-page .faq-empty {
   text-align: center;
   padding: 48px 20px;
-  color: var(--body-soft);
-}
-.faq-page .faq-empty .ic {
-  font-size: 40px;
-  stroke: var(--line);
-  stroke-width: 1.5;
-  margin: 0 auto 16px;
-  display: block;
+  font-size: 16px;
+  color: var(--body);
 }
 .faq-page .faq-empty a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
 
@@ -405,12 +437,6 @@
   margin-top: clamp(32px, 4vw, 48px);
   background: var(--pale-2);
 }
-.faq-page .faq-contact > .ic {
-  font-size: 30px;
-  color: var(--primary);
-  stroke-width: 1.4;
-  flex-shrink: 0;
-}
 /* 見出し階層を h1 → h2 で揃えるため要素を h3 から h2 に変更（レベル飛びの解消）。
    字面は下記の指定で保つ。 */
 .faq-page .faq-contact-info h2 {
@@ -420,7 +446,7 @@
   margin-bottom: 6px;
 }
 .faq-page .faq-contact-info p {
-  font-size: 15px;
+  font-size: 16px;
   color: var(--body);
   line-height: 1.8;
 }
@@ -429,8 +455,8 @@
    （導線の本数はどの幅でも常に1本。ラウンド6 指摘 25） */
 .faq-page .faq-biz-line {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   line-height: 1.8;
   margin-top: 14px;
 }
@@ -450,13 +476,19 @@
      2 段に収めるためチップを 1 段小さくする（390px 実測: 12px＋padding 6/10＋gap 6 で
      3 個ずつ 2 行。sticky の高さは 1 行 33px → 2 行 72px に収まる）。
      横スクロールをやめたので ::after のフェードと scroll-padding も不要になる。 */
+  /* ペルソナ第7周: sticky はやめて通常の流れに置く（追従させると画面を占めるため）。
+     ペルソナ第9周の横スクロール1行は、右の3つに気づけないという指摘があり廃止（第10周）。
+     ペルソナ第10周: 札を小さく詰めて折り返し、6 つとも見せる。390px 実測の目安: 16px の文字＋左右 8px で
+     1 段目「すべて／費用・料金／個人情報・安心」、2 段目「品物・入札／流れ・操作／エリア・対応」の 2 段（高さ 約 90px）。
+     札は文字の幅で伸ばして各段の右端をそろえる（flex:1 1 auto）。高さ 40px は 48px 未満だが、
+     6 つを同時に見せて最初の質問を1画面目に入れる調停のため（第7周の 48px 指定からの意図した後退）。 */
+  .faq-page .faq-cats { position: static; padding: 6px 0; }
   .faq-page .faq-cats-inner {
+    display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding-block: 2px;
   }
-  .faq-page .cat-chip { padding: 6px 10px; font-size: 15px; gap: 4px; }
-  .faq-page .cat-chip .ic { font-size: 15px; }
+  .faq-page .cat-chip { flex: 1 1 auto; min-height: 40px; padding: 6px 8px; white-space: nowrap; }
 
   .faq-page .faq-body {
     /* minmax(0,1fr): 子要素の最小幅でトラックが広がり横スクロールが出るのを防ぐ */
@@ -468,8 +500,9 @@
     border-left: none;
     min-width: 0;
   }
-  .faq-page .faq-q { font-size: 15px; padding: 16px 0; }
+  .faq-page .faq-q { font-size: 16px; padding: 16px 0; }
   /* 下余白は open のときだけ（閉状態で padding が残ると 0fr の行が開いて1行目が漏れる） */
+  /* スマホの質問は左余白 0 のため、答えの字下げは Q 印 20px ＋ 隙間 12px = 32px にそろえる（ペルソナ第9周） */
   .faq-page .faq-a-inner { padding: 0 0 0 32px; }
   .faq-page .faq-item.open .faq-a-inner { padding-bottom: 20px; }
   /* 問い合わせブロック: 横並びだと375pxで右にはみ出すため縦積みにする */
@@ -482,15 +515,8 @@
   .faq-page .faq-contact-info { min-width: 0; }
   .faq-page .faq-contact .btn { width: 100%; }
 }
-@media (max-width: 600px) {
-  /* .header の高さがこの幅から 60px + 1px 罫になる（katazuke.css）。追従位置を合わせる */
-  .faq-page .faq-cats { top: 61px; }
-}
-@media (max-width: 400px) {
-  /* 390px でチップが 3 段に割れないよう、この幅だけ行頭アイコンを落とす
-     （ラベルの文字だけで 6 カテゴリが 2 段に収まる。アイコンはサイドバー側に残る） */
-  .faq-page .cat-chip .ic { display: none; }
-}
+/* ペルソナ第7周: 859px 以下の .faq-cats は sticky をやめたので、追従位置（top）の指定と
+   行頭アイコンを落とす指定（.cat-chip .ic）は不要になり撤去した。 */
 
 /* N-11（2周目監査・中）: 320px 幅で「解決しない場合はお問い合わせください」のブロックが右へ約9px はみ出し、
    横スクロールが出ていた。原因は共通 .btn の white-space:nowrap と左右 40px の padding
@@ -513,10 +539,8 @@
   }
 }
 
-/* M-12（2周目監査・中）: 各節の「すべて開く」（約55×32px）も、タッチ端末だけタップ領域を 44px 以上にする。 */
-@media (pointer: coarse) {
-  .faq-page .faq-section-all {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
+/* M-12（2周目監査・中）: 各節の「すべて開く」のタップ領域。第7周で全端末 min-height 48px にしたため、
+   ここは幅の下限だけを残す。 */
+.faq-page .faq-section-all { min-width: 48px; }
+/* 見出し・件数・「すべて開く」が 320px 幅で入り切らないときは折り返す */
+.faq-page .faq-section-header { flex-wrap: wrap; row-gap: 0; }

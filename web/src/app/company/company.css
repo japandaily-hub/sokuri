@@ -18,20 +18,24 @@
    上寄せのままだと壁と障子だけになるため 55% に下げ、座卓・湯のみ・畳を残す
    （70% まで下げると左下に青い座布団が入る。1280px 実測）。 */
 @media (min-width: 860px) {
-  .kdz-photo.co-hero-photo img { max-height: 360px; object-position: 50% 55%; }
+  /* ペルソナ第4周: 運営者情報を1画面目に近づけるため 360px → 220px。第10周: さらに半分（110px） */
+  .kdz-photo.co-hero-photo img { max-height: 110px; object-position: 50% 55%; }
 }
 
 /* ---------- 本文ラッパ ---------- */
+/* ペルソナ第4周: 本文列を他の文章ページと同じ --maxw-text（760px）・左右 24px にそろえた（旧 860px） */
 .about-wrap {
-  max-width: 860px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
-  padding: clamp(40px, 6vw, 64px) 24px clamp(64px, 8vw, 88px);
+  padding: clamp(28px, 4vw, 48px) 24px clamp(64px, 8vw, 88px);
 }
+/* h1 の列。本文（.about-wrap）と同じ幅・左右余白にし、左端を1本にする（写真は .container の全幅のまま） */
+.co-lead { max-width: var(--maxw-text); margin: 0 auto; padding-inline: 24px; }
 
 /* 帯（見出しのみ）から降りた最初の1段落。リードは帯に乗せず白面に置く */
 .about-lead {
-  font-size: clamp(15px, 1.8vw, 17px);
-  color: var(--body);
+  font-size: 16px;
+  color: var(--ink);
   line-height: 1.95;
   margin-bottom: clamp(32px, 5vw, 48px);
 }
@@ -52,7 +56,7 @@
 }
 .about-section p {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   line-height: 1.9;
 }
 
@@ -176,7 +180,7 @@
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.85;
-  color: var(--body);
+  color: var(--ink);
 }
 .about-section .about-disclose a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
 
@@ -189,17 +193,18 @@
   padding: 4px 0 4px clamp(18px, 3vw, 28px);
   margin-bottom: clamp(44px, 6vw, 64px);
 }
-.mission-card blockquote {
+/* ペルソナ第7周: 引用をやめ事実2文にしたため、見出し級（22px）から本文より一段大きい 17〜19px に下げる */
+.mission-card .mission-fact {
   font-family: var(--head);
-  font-size: clamp(18px, 2.5vw, 22px);
-  font-weight: 700;
+  font-size: clamp(17px, 2vw, 19px);
+  font-weight: 600;
   color: var(--ink);
   line-height: 1.75;
   margin-bottom: 14px;
 }
 .mission-card p {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   line-height: 1.95;
 }
 /* 署名（運営者メッセージの書き手）。本文と同じ左端にそろえ、ゴシック小ラベルの書式で置く。
@@ -214,10 +219,11 @@
   color: var(--body-soft);
 }
 
-/* ---------- 理念（VALUES）3カラム ---------- */
+/* ---------- サービスで決めていること（VALUES）2カラム ----------
+   ペルソナ第7周: 3列だと列幅が狭く「ませ／ん。」と述語が折れたため2列にした（項目も2つに絞った）。 */
 .values-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(18px, 3vw, 28px);
 }
 /* 第4周（AD）: 補足の上罫をやめたため、補足の書き出しを列どうしでそろえる subgrid も外した。
@@ -244,7 +250,7 @@
 }
 .value-card p {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   line-height: 1.85;
 }
 /* 事実の1文（許可証の確認／手数料の公開／再流通の経路） */
@@ -284,7 +290,7 @@
 }
 .about-cta p {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   margin-bottom: 24px;
   line-height: 1.9;
 }
@@ -300,7 +306,7 @@
   .values-grid { grid-template-columns: 1fr; gap: clamp(24px, 5vw, 32px); }
 }
 @media (max-width: 700px) {
-  .about-wrap { padding-inline: 18px; }
+  .about-wrap { padding-inline: 24px; }
   .about-cta-btns { flex-direction: column; align-items: stretch; }
   .about-cta-btns .btn { text-align: center; width: 100%; }
   /* 3項目を縦に積む。縦に並ぶと項目の境目が消えるため、ここだけ項目間に上罫を足す */
@@ -351,7 +357,7 @@
 .about-section .co-assure { border-bottom: 1px solid var(--line); margin-bottom: 32px; padding-bottom: 32px; }
 .about-section .co-assure li { padding: 16px 0 0; }
 .about-section .co-assure b { font-family: var(--head); font-size: 16px; font-weight: 700; margin-bottom: 8px; }
-.about-section .co-assure span { color: var(--body); line-height: 1.85; }
+.about-section .co-assure span { color: var(--ink); line-height: 1.85; }
 .about-section .co-assure + .values-grid .value-card:first-child { border-top: 0; padding-top: 0; }
 @media (min-width: 860px) {
   /* 3列のときは2段目の3枚とも上罫を外す（段の間の罫は .co-assure の下罫1本だけにする） */
@@ -366,3 +372,71 @@
 }
 /* 第6周（AD）: 「見比べられ／ます。」のような行末の取り残しを防ぐ */
 .value-card p, .about-section .co-assure span { text-wrap: pretty; }
+
+
+/* ============ ペルソナ第3周 ============ */
+/* 運営の要点: 引用の箱（左線＋白地＋署名）をやめ、本文の段落にする */
+.about-text { font-size: 16px; color: var(--ink); line-height: 1.95; max-width: 40em; margin-bottom: clamp(44px, 6vw, 64px); }
+
+/* 入札・連絡先・料金の扱い: 5項目を1つの2列グリッドに（上段3列・下段2列でグリッドが変わるのを解消）。最後の1項目は全幅 */
+.co-facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(28px, 5vw, 56px); }
+.co-facts li { min-width: 0; border-top: 1px solid var(--line); padding: 18px 0 26px; }
+.co-facts li:last-child { grid-column: 1 / -1; }
+.co-facts b { display: block; font-family: var(--head); font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 8px; line-height: 1.6; }
+.co-facts span { display: block; font-size: 16px; font-weight: 500; line-height: 1.85; color: var(--ink); text-wrap: pretty; }
+.co-facts span a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 859px) {
+  .co-facts { grid-template-columns: 1fr; }
+}
+
+/* 締めの入口: 売りたい方（LINE＋メール）／買取業者の方 の2列 */
+.about-cta-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(28px, 5vw, 56px); margin-top: 20px; }
+.about-cta-who { font-family: var(--head); font-weight: 700; font-size: 16px; color: var(--ink); margin: 0 0 12px; }
+.about-cta-group { display: flex; flex-direction: column; align-items: stretch; gap: 12px; max-width: 360px; }
+.about-cta-group .btn { text-align: center; justify-content: center; }
+.about-cta .about-line-note { font-size: 16px; line-height: 1.7; color: var(--ink); margin: 0; }
+.about-cta .about-line-note .nw { display: inline-block; white-space: nowrap; }
+@media (max-width: 859px) {
+  .about-cta-cols { grid-template-columns: 1fr; }
+  .about-cta-group { max-width: none; }
+}
+
+/* ペルソナ第4周: 冒頭の2段落は同じ大きさ・色（16px・本文色）の1種類にそろえた（旧 .about-lead 17px／.about-text 16px） */
+.about-text { font-size: 16px; color: var(--ink); line-height: 1.95; margin: 0 0 clamp(16px, 2.4vw, 24px); max-width: none; }
+.about-text + .about-text { margin-bottom: clamp(36px, 5vw, 52px); }
+.about-text .nw { white-space: nowrap; }
+.company-table td { word-break: auto-phrase; }
+.company-table .nw { white-space: nowrap; } /* ペルソナ第12周: リンク文字「特定商取引法に基づく表記」を途中で割らない */
+.co-facts li:last-child { grid-column: auto; }
+.about-cta-textlink { font-family: var(--ui); font-size: 16px; font-weight: 600; color: var(--primary); text-decoration: underline; text-underline-offset: .2em; align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; }
+.about-section .co-facts-note { margin-top: 20px; font-size: 16px; color: var(--ink); line-height: 1.85; }
+
+/* ============ ペルソナ第10周 ============ */
+/* 文節改行に任せる（強制の nowrap を外した代わりに auto-phrase。「すべて一／覧で」「古物商許／可」のような語中の割れを防ぐ） */
+.co-facts span, .about-text, .about-cta p, .co-vendor span { word-break: auto-phrase; }
+/* ペルソナ第12周: 3行以上の本文は text-wrap: pretty のみ（balance・強制改行は使わない。行末の空きと右端のそろわなさを避ける） */
+.about-text, .about-section p, .co-vendor-lead, .about-cta p { text-wrap: pretty; }
+@media (max-width: 600px) {
+  /* スマホ: 写真は高さ 100px の帯に（運営者情報を1画面目に近づける） */
+  .kdz-photo.co-hero-photo img { aspect-ratio: auto; height: 100px; max-height: 100px; }
+  /* スマホ: 項目名を上・値を全幅の1列に（値の列が約140pxに潰れ「運営事／務局」「katazuke.info@g／mail.com」と割れた） */
+  .company-table, .company-table tbody, .company-table tr, .company-table th, .company-table td { display: block; width: 100%; }
+  .company-table th { padding: 14px 0 2px; border-top: 1px solid var(--line-soft); white-space: normal; }
+  .company-table td { padding: 0 0 14px; border-top: 0; overflow-wrap: anywhere; }
+  .company-table tr:first-child th { border-top: 2px solid var(--ink); }
+  .company-table tr:first-child td { border-top: 0; }
+  .company-table tr:last-child td { border-bottom: 1px solid var(--line); }
+  .company-table tr:last-child th { border-bottom: 0; }
+}
+
+/* ペルソナ第11周: サイト共通のスマホ余白（.container の 560px 以下 = 18px）にそろえた。/terms・/privacy・/legal も同じ値 */
+@media (max-width: 560px) {
+  .about-wrap, .co-lead { padding-inline: 18px; }
+}
+
+/* ペルソナ第12周: 運営者情報の表の直後の業者向け1行リンク（タップ領域 44px 以上） */
+.co-vendor-jump { margin: 16px 0 0; font-family: var(--ui); font-size: 16px; line-height: 1.7; }
+.co-vendor-jump a { display: inline-flex; align-items: center; min-height: 44px; color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+
+/* ペルソナ第15周: PC 幅（本文列 760px で2行）の冒頭リードだけ balance。折れ位置が「自分で／選べる」にならないようにする */
+@media (min-width: 860px) { .about-text--lead { text-wrap: balance; } }

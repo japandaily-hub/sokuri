@@ -43,7 +43,10 @@ const BARE_PREFIXES = [
  * マーケティング CTA が追従するのは印象が悪く、本文も 74px せり上がるため
  * （R4 ラウンド4 指摘 10）。下余白は katazuke.css の body:not(:has(.dock)) が外す。
  */
-const DOCKLESS_PREFIXES = ["/terms", "/privacy", "/legal"];
+// ペルソナ第7周: /contact・/faq・/company も追加。問い合わせを書いている・質問を読んでいる・運営者を
+// 確かめている最中に営業 CTA が追従すると「しつこい」と受け取られた（依頼者2人・AD が同じ指摘）。
+// これらのページは本文末に自前の CTA を持つ。
+const DOCKLESS_PREFIXES = ["/terms", "/privacy", "/legal", "/contact", "/faq", "/company"];
 
 export { BARE_PREFIXES, DOCKLESS_PREFIXES };
 

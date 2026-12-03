@@ -7,7 +7,8 @@
 
 .vendors-page {
   min-height: 100vh;
-  background: var(--pale-2);
+  /* ペルソナ第7周: 他ページと同じ生成りの地（--pale-2 → --paper） */
+  background: var(--paper);
   /* r2 M6 是正: 本文が短い状態（読込中・エラー・空）でも末尾フッターが画面下に着くよう縦フレックス。
      overflow は書かない（sticky 祖先の規約）。 */
   display: flex;
@@ -17,7 +18,7 @@
 /* 額装のない BARE ページ。左右の余白は .bare-scope の --container-pad と揃え、
    .sp-bleed の負マージンが正確に端まで届くようにする。 */
 .vendors-page .vendors-wrap {
-  max-width: 720px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
   /* r2 M6 是正: 末尾に1行フッターを置いたので、底の 100px の空白は過剰だった */
   padding: clamp(24px, 4vw, 40px) var(--container-pad, 24px) clamp(48px, 7vw, 80px);
@@ -26,7 +27,7 @@
 /* 見出し区画（eyebrow ＋ h1 ＋ 1行リード）。写真は置かない（2026-11-19 の写真の見直し第2弾）。
    見出しの左端と本文の左端が別の線に乗らないよう、本文のラッパー（.vendors-wrap＝720px）と同じ幅・左右余白に合わせる。 */
 .vendors-page .vd-lead {
-  max-width: 720px;
+  max-width: var(--maxw-text);
   margin-inline: auto;
   padding-inline: var(--container-pad, 24px);
 }
@@ -70,7 +71,7 @@
 .vendors-page .vendors-lead {
   font-size: 15px;
   line-height: 1.9;
-  color: var(--body);
+  color: var(--ink);
   margin: 0 0 24px;
   /* r2 L7 是正: ラッパ幅いっぱい（約48字）だと 40〜60代には行頭を追いにくい。
      40em ≒ 40字で折り返し、本文の左端はラッパのまま保つ。 */
@@ -105,7 +106,7 @@
   margin: 0;
   font-size: 15px;
   line-height: 1.85;
-  color: var(--body);
+  color: var(--ink);
 }
 /* 主導線（再読み込み・FAQ）の下に置く副導線。ボタンに見せない。 */
 .vendors-page .vd-state-sub {
@@ -175,7 +176,7 @@
 .vendors-page .vd-empty-text {
   font-size: 15px;
   line-height: 1.8;
-  color: var(--body);
+  color: var(--ink);
   margin: 0;
   max-width: 560px;
 }
@@ -231,7 +232,7 @@
   border-bottom: 1px solid var(--line);
   font-size: 15px;
   line-height: 1.9;
-  color: var(--body);
+  color: var(--ink);
 }
 .vendors-page .vd-criteria b {
   display: block;
@@ -257,7 +258,7 @@
   font-family: var(--ui);
   font-size: 15px;
   line-height: 1.95;
-  color: var(--body);
+  color: var(--ink);
 }
 .vendors-page .vd-sample-list li::before {
   content: "・";
@@ -377,7 +378,7 @@
   background: var(--white);
 }
 .vendors-page .vd-foot-inner {
-  max-width: 720px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
   padding: 18px 24px;
   display: flex;
@@ -410,26 +411,14 @@
   .vendors-page .vd-next .btn { width: 100%; }
 }
 
-/* 第6周 PDCA: 一覧が入る位置の件数（0件のときだけ）。業者カードの形はとらない（架空の掲載に見せない）。
-   AD: 点線・中央そろえの空枠は作りかけの部品に見えたため、上下 1px の実線で挟んだ左そろえの1行にする。 */
-.vendors-page .vd-empty-count {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
+/* ペルソナ第7周: 一覧が入る位置の「現在、掲載中の業者はありません。」。旧 .vd-empty-count（「0社」28px 太字・
+   上下罫）は空を最も強く見せていたため、数字の強調をやめて本文の大きさ（16px・本文色）の1文にした。
+   業者カードの形はとらない（架空の掲載に見せない）。 */
+.vendors-page .vd-empty-lead {
   margin: 0;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  font-size: 15px; /* 依頼者ペルソナ: 14px では小さく「0社」だけが目立った。本文と同じ 15px */
-  font-weight: 600;
-  color: var(--body-soft);
-}
-.vendors-page .vd-empty-count b {
-  font-family: var(--head);
-  font-size: 28px;
-  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.9;
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
 }
 .vendors-page .vd-sample-note {
   display: block;
@@ -438,4 +427,19 @@
   color: var(--body-soft);
 }
 /* 件数の行と「いま出品した場合」の間は 56px（AD）。.vd-empty の上罫は件数の行の下罫と重なるため外す */
-.vendors-page .vd-empty-count + .vd-empty { margin-top: 56px; border-top: 0; padding-top: 0; }
+.vendors-page .vd-empty-lead + .vd-empty { margin-top: 32px; }
+
+
+/* ペルソナ第3周: 出品の入口（LINE 緑＋補足1行＋枠線のメール登録）。トップの CtaBlock と同じ組。 */
+/* ペルソナ第4周: 太字1文が 350px 幅で細長く折れたため、部品の幅は本文の幅（max-width:none）にし、ボタンだけ 360px に留める（ListingCta.tsx は触らず CSS 側で）。 */
+.vendors-page .vd-listing-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: none; }
+.vendors-page .vd-listing-cta .btn { justify-content: center; text-align: center; width: 100%; max-width: 360px; }
+.vendors-page .vd-listing-cta__withdraw { max-width: 40em; margin: 0 0 8px; /* ペルソナ第13周: 太字の取り下げ文と LINE ボタンが近すぎた。flex の gap 12px ＋ 8px ＝ 20px */ font-size: 16px; line-height: 1.8; color: var(--ink); font-weight: 600; }
+.vendors-page .vd-listing-cta__note { margin: 0; font-size: 16px; line-height: 1.7; color: var(--ink); }
+.vendors-page .vd-listing-cta__note .nw { display: inline-block; white-space: nowrap; }
+.vendors-page .vd-next { display: flex; flex-direction: column; align-items: center; gap: 24px; }
+
+.vendors-page .vd-biz-link { font-weight: 600; color: var(--primary); text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
+.vendors-page .vd-biz-foot { margin: 28px 0 0; font-size: 16px; }
+/* ペルソナ第11周: 注記の箱（.vd-notice）の外・直下に置く「業者の方はこちら →」の独立した1行（旧: 箱の文末に埋め込み） */
+.vendors-page .vd-biz-below { margin: -6px 0 18px; font-size: 15px; line-height: 1.85; min-height: 44px; display: flex; align-items: center; }

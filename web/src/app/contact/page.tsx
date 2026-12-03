@@ -22,6 +22,8 @@ const SUBMIT_FAILED_MESSAGE = "送信できませんでした。しばらくし�
 /** 「事業者情報の開示請求」（特商法11条）の option 値。backend の ContactCategory は
  *  Literal 8値に固定されており、このスラッグをそのまま送ると 422 になる。 */
 const DISCLOSURE_CATEGORY = "disclosure";
+/** ?category= で事前選択してよい種別（開示請求・業者の料金や契約条件の相談）。 */
+const PRESETTABLE_CATEGORIES: ReadonlySet<string> = new Set([DISCLOSURE_CATEGORY, "partner"]);
 /** 開示請求を送るときに本文の先頭へ前置する種別名（運営通知メールで判別するため）。 */
 const DISCLOSURE_PREFIX = "【事業者情報の開示請求】";
 
@@ -53,7 +55,10 @@ function ContactPageContent() {
   const reportedReviewId = parseReviewReportSubject(searchParams.get("subject"));
   /* 会社概要・特商法表記の「開示請求はこちら」から来た場合だけ、種別を開示請求で選んだ状態にする。
      値は DISCLOSURE_CATEGORY との完全一致のみ受け付け、それ以外のクエリ値は無視する。 */
-  const presetDisclosure = searchParams.get("category") === DISCLOSURE_CATEGORY;
+  /* ペルソナ第7周: 業者向けページの「料金・契約条件を先に問い合わせる」から来た場合は「業者登録・提携について」を
+     選んだ状態にする。受け付ける値はこの許可リストとの完全一致だけで、それ以外のクエリ値は無視する。 */
+  const categoryParam = searchParams.get("category") ?? "";
+  const presetCategory = PRESETTABLE_CATEGORIES.has(categoryParam) ? categoryParam : "";
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -164,7 +169,14 @@ function ContactPageContent() {
       <section className="ct-head">
         <div className="ct-head__box">
           <h1>お問い合わせ</h1>
-          <p>サービスに関するご質問・ご要望など、お気軽にお問い合わせください。</p>
+          {/* ペルソナ第8周: 冒頭は1〜2行に縮め、スマホの1画面目にフォームの最初の欄が入るようにする。
+              「出品は、ログインしてから…」の案内はフォームの後ろ（.ct-line-note）へ移した。 */}
+          {/* ペルソナ第10周: スマホで「下のフォー／ムへ」と1字落ちした。「下のフォームへ」を折り返し禁止にする。
+              ペルソナ第11周: 「ご返信はメールでお送りし／ます。」と末尾だけ落ちたため、2文に分けて短くした。 */}
+          <p>
+            ご質問・ご要望は、<span className="nw">下のフォームへどうぞ。</span>
+            <span className="nw">返信はメールでお送りします。</span>
+          </p>
           <p className="ct-head__faq">
             <Link href="/faq">よくある質問で解決するかもしれません</Link>
           </p>
@@ -174,24 +186,12 @@ function ContactPageContent() {
       {/* ============ フォーム ============ */}
       <div className="section tight">
         <div className="contact-wrap container">
-          {/* 冒頭の案内は小さな2文に縮める（問い合わせに来た人向けのページ。大きな LINE ボタンの枠が
-              フォームを2画面目まで押し下げていたため撤去・ペルソナ評価）。リンクは文字リンクのみ。 */}
-          <p className="ct-line-note">
-            出品は、ログインしてからはじめられます。
-            <Link href="/login?callbackUrl=%2Fmypage">LINEでログイン</Link>
-            も、
-            <Link href="/signup">メールアドレスでの新規登録</Link>
-            もお選びいただけます。ご質問は下のフォームから。ご返信はメールでお送りします。
-          </p>
-
           {/* ラウンド5 指摘（18・業者視点）: 先頭が依頼者向けの案内だけで、業者は
               種別プルダウンを開くまで自分が対象か分からなかった。フォームの手前に1行だけ
               置く（ボタンは増やさない）。 */}
-          <p className="ct-biz-note">
-            業者登録をご希望の方は
-            <Link href="/business">業者登録のお申し込み</Link>
-            へ。審査や料金のご質問は、このフォーム（種別「業者登録・提携について」）でも承ります。
-          </p>
+          {/* ペルソナ第14周: この業者向けの1行は、冒頭の「下のフォームへどうぞ」とフォームの間に挟まって
+              問い合わせの流れを分断し、太字リンクが2行に割れていた（美咲⑥・和子②）。フォームカードの後ろへ移した。
+              冒頭は利用者向けの案内だけになる。 */}
 
           {/* フォームカード */}
           <div className="form-card" id="form">
@@ -261,7 +261,7 @@ function ContactPageContent() {
                       type="email"
                       id="email"
                       name="email"
-                      placeholder="example@email.com"
+                      placeholder="例）example@email.com"
                       autoComplete="email"
                       inputMode="email"
                       className={errors.email ? "has-error" : undefined}
@@ -278,7 +278,7 @@ function ContactPageContent() {
                       <select
                         id="category"
                         name="category"
-                        defaultValue={reportedReviewId ? "other" : presetDisclosure ? DISCLOSURE_CATEGORY : ""}
+                        defaultValue={reportedReviewId ? "other" : presetCategory}
                         aria-describedby="category-hint"
                         className={errors.category ? "has-error" : undefined}
                         onChange={() => clearError("category")}
@@ -306,7 +306,8 @@ function ContactPageContent() {
                     </div>
                     {/* 種別は開くまで分からないため、主な種別を先に示す（返信目安は決まっていないので書かない）。 */}
                     <p className="field-hint" id="category-hint">
-                      サービス・料金・エリア・個人情報・トラブル・業者登録など。取引中のトラブルは「トラブル・クレーム」をお選びください。
+                      {/* ペルソナ第15周（AD⑤）: 「取引中の／トラブル」と語の途中で折れた。短いまとまりだけ折り返し禁止にする */}
+                      サービス・料金・エリア・個人情報・トラブル・業者登録など。<span className="nw">取引中のトラブル</span>は<span className="nw">「トラブル・クレーム」</span>をお選びください。
                     </p>
                     {errors.category ? <p className="field-error">{errors.category}</p> : null}
                   </div>
@@ -343,12 +344,14 @@ function ContactPageContent() {
                         aria-describedby={privacyAgreeError ? "privacy-agree-error" : undefined}
                         style={{ width: 20, height: 20, flexShrink: 0, margin: 0 }}
                       />
+                      {/* ペルソナ第8周: 「必須」の札を文の後ろに回した（先頭だと「同意し／ます」と折れた。他フォームの .req と同じ置き方）。
+                          「に同意します」は途中で折れないよう nowrap のまとまりにする。 */}
                       <span>
-                        <span className="req req--lead">必須</span>
                         <Link href="/privacy" target="_blank" rel="noopener noreferrer">
                           プライバシーポリシー
                         </Link>
-                        に同意します
+                        <span className="nowrap">に同意します</span>
+                        <span className="req">必須</span>
                       </span>
                     </label>
                     {privacyAgreeError ? (
@@ -380,7 +383,15 @@ function ContactPageContent() {
                       {sending ? "送信中…" : "送信する"}
                     </button>
                     <p className="note">
-                      お送りいただいた内容には、通常3営業日以内にご返信します。
+                      {/* ペルソナ第15周（美咲③）: 送信後に実際に起きることをボタンの直下に書く。根拠（実装で確認）:
+                          backend/app/api/v1/endpoints/contact.py は DB 保存＋運営（ADMIN_EMAILS）宛の通知メール
+                          notify.send_contact_received だけで、送信者への自動の受付メールは送らない。成功時は下の
+                          「送信を受け付けました」の画面（thanks）に切り替わる。返信日数は /legal・/faq・thanks と同じ「通常3営業日以内」。 */}
+                      {/* nowrap は短いまとまりだけ（長い文に掛けるとスマホで枠を超える） */}
+                      {/* ペルソナ第16周: 1文ずつ改行（旧: 文の間の改行が空白になり「届きません。 返信は」と途切れて見えた） */}
+                      送信すると<span className="nw">「送信を受け付けました」</span>と表示されます。<br />
+                      自動の受付確認メールは届きません。<br />
+                      返信は、入力したメールアドレス宛に運営からお送りします<span className="nw">（通常3営業日以内）</span>。
                       <br />
                       お送りいただいた個人情報は、
                       <Link href="/privacy">プライバシーポリシー</Link>
@@ -388,6 +399,16 @@ function ContactPageContent() {
                     </p>
                   </div>
                 </form>
+
+                {/* ペルソナ第8周: 冒頭から移した出品のログイン案内。問い合わせに来た人の邪魔にならないよう、
+                    フォームの後ろに文字リンクだけで置く。 */}
+                <p className="ct-line-note">
+                  出品は、ログインしてからはじめられます。
+                  <Link href="/login?callbackUrl=%2Fmypage">LINEでログイン</Link>
+                  も、
+                  <Link href="/signup">メールアドレスでの新規登録</Link>
+                  もお選びいただけます。
+                </p>
               </div>
             ) : (
               /* 送信完了 */
@@ -424,6 +445,13 @@ function ContactPageContent() {
               </div>
             )}
           </div>
+
+          {/* ラウンド5 指摘（18・業者視点）の業者向けの案内。ペルソナ第14周: フォームの下へ移動し、リンクは折り返さない（.ct-biz-note a） */}
+          <p className="ct-biz-note">
+            業者登録をご希望の方は
+            <Link href="/business">業者登録のお申し込み</Link>
+            へ。審査や料金のご質問は、このフォーム（種別「業者登録・提携について」）でも承ります。
+          </p>
         </div>
       </div>
     </main>

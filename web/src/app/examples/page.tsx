@@ -19,20 +19,14 @@
  *
  *  【景品表示法（優良誤認）対応】掲載する事例は handoff 由来の架空データであり、実際の
  *  取引実績ではない。よって本ページでは (1)「実際の」等の実在を示す表現を使わない
- *  (2) 全カード・金額表示に「モデルケース（架空の利用イメージ）」を金額より手前で明示する
+ *  (2) 架空である旨はページ冒頭の注意書き（3項目）で1回はっきり示し、各カードには小さな「作った例」の札を金額より手前に置く（ペルソナ第7周）
  *  (3) 計測実績風の統計値（平均入札件数等）は実データ集計が配線されるまで掲載しない。
  *  実データへの差し替え時にこの注記類を外すこと。 */
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
-import { Ic } from "@/components/kdz/Icons";
+import { ListingCta } from "@/components/kdz/ListingCta";
 import { Reveal, RevealLines } from "@/components/kdz/interactions";
-import {
-  CASES,
-  MODEL_CASE_CHIP,
-  MODEL_CASE_NOTE,
-  type CaseItem,
-} from "@/lib/model-cases";
+import { CASES, type CaseItem } from "@/lib/model-cases";
 import "./examples.css";
 
 /** フィルターチップ（label=表示, tag=照合する事例タグ。"all" は全件）。 */
@@ -45,20 +39,8 @@ const FILTERS: { label: string; tag: string }[] = [
   { label: "模様替え", tag: "模様替え" },
 ];
 
-/** 数値バー。事実ベースのサービス条件のみを載せる（計測実績風の数値は実データ集計が
- *  配線されるまで掲載しない。トップ/業者ページの表記と整合を保つこと）。
- *  minor: 859px 以下で下段に小さく置く2項目（BRIEF §2.3 #2）。
- *
- *  R4 ラウンド5 指摘（12）: 「1社」を ¥0 と同じ級数の数字で出すと、登録業者が1社しかないと
- *  読めてしまう（/vendors は掲載0件の状態）。「12カテゴリ」も数字だけでは何の12か伝わらない。
- *  数字で出すのは金額（¥0）とエリア（4都県）の2項目に絞り、残る2項目は text（ラベル先行の
- *  文型・本文と同じ級数）にする。文言はいずれも既存のサービス条件の再掲で、新しい約束はしない。 */
-const STATS: { num?: string; unit?: string; text?: string; label: string; minor?: boolean }[] = [
-  { num: "¥0", label: "カタヅケの利用料（出品から成約まで）" },
-  { text: "連絡が来るのは、選んだ1社だけ", label: "選ばなかった業者には自動でお断りが入ります" },
-  { num: "4", unit: "都県", label: "東京・千葉・埼玉・神奈川", minor: true },
-  { text: "家電からブランド品まで対応", label: "12のカテゴリから選んで出品できます", minor: true },
-];
+/* ペルソナ第7周(12): 数値バー（STATS・.stats-bar）は削除した。¥0・連絡先・対応エリアはトップと業者向けページで
+   同じ事実を出しており、このページでは繰り返さない（4項目が 3＋1 で折り返してもいた）。 */
 
 /** 1件のケース。index が偶数=画像左／奇数=画像右（.media-split--rev）。 */
 function CaseCard({ c, index }: { c: CaseItem; index: number }) {
@@ -74,7 +56,7 @@ function CaseCard({ c, index }: { c: CaseItem; index: number }) {
         <Reveal
           as="figure"
           variant="zoom"
-          className="img-frame img-frame--3x2 sp-bleed kdz-toned"
+          className="img-frame img-frame--3x2 kdz-toned"
           data-label={c.tag}
           stagger={index}
         >
@@ -97,12 +79,17 @@ function CaseCard({ c, index }: { c: CaseItem; index: number }) {
             R4 ラウンド5 指摘（8）: チップとカテゴリタグを同じ行に並べると 2 行に折り返し、
             タグの塊に視線が取られて氏名・数値に入るのが遅れる。チップを単独行に分ける
             （.model-chip 自体は共有クラスなので上書きせず、行を分ける器を足すだけ）。 */}
+        {/* ペルソナ第7周(11): 6枚すべての先頭に大きな札（.model-chip）が並び、最も目立っていた。
+            架空であることは冒頭の注意書き（.cases-hero-note）で1回はっきり示し、カード側は小さな「想定」の注記にする。
+            表示自体は消さない（金額より手前＝DOM 順は変えない） */}
         <div className="case-chip-row">
-          <span className="model-chip">{MODEL_CASE_CHIP}</span>
+          <span className="case-assume">作った例（架空）</span>
         </div>
         <div className="case-cats">
           <span className="case-tag-chip">{c.tag}</span>
-          {c.cats.map((cat) => (
+          {/* ペルソナ第8周(8): タグが3行に折れてノイズだった。主なカテゴリ2つまでを1行に出す。
+              ペルソナ第9周(4)④: 枠・地色のある札は押せそうに見えたため、枠なしの小さな文字にした（CSS） */}
+          {c.cats.slice(0, 2).map((cat) => (
             <span className="case-cat" key={cat}>
               {cat}
             </span>
@@ -112,19 +99,16 @@ function CaseCard({ c, index }: { c: CaseItem; index: number }) {
         {/* 仮名・人物の丸アイコンは使わない（架空の体験談を実在の利用者に見せない）。ケースの説明だけを出す */}
         <div className="case-persona">
           <div className="case-persona-info">
-            <div className="attr">{c.persona}</div>
+            {/* ペルソナ第9周(4)③: 見出しの都道府県を外す（「60代・東京都のケース」→「60代のケース」）。実在の利用者に読ませない */}
+            <div className="attr">{c.persona.replace(/・[^・]*?[都道府県]/, "")}</div>
           </div>
         </div>
 
         <div className="case-amount-box">
           {/* R4_BRIEF E.1／p4（田中さん）: 架空の金額より「流れ」を先に・大きく読ませる。
               出品→入札→成約の時系列で並べ、数字（22px）は金額（.case-amount 18px）より大きい字で出す */}
-          <ol className="case-flow" aria-label="このケースの流れ">
-            <li><b>{c.count}点</b>をまとめて出品</li>
-            <li><b>{c.bidCount}社</b>が入札</li>
-            <li><b>{c.days}日</b>で成約</li>
-          </ol>
-          <div className="case-amount-label">買取額の例（架空のモデルケース）</div>
+          {/* ペルソナ第9周(4)②: 「◯社が入札／◯日で成約」は、掲載業者0社の現状では誤認を招くため削り、品物数だけ残す */}
+          <p className="case-count"><b>{c.count}点</b>をまとめて出品</p>
           {/* ラウンド6 指摘（7/13/18）: 1カードに ※ が3本（金額注記・セリフ注記・ページ冒頭の
               注記）あり、6件で計19本の小活字が本文より面積を占めていた。カード内の打消しは
               「チップ1つ＋金額の1行」に統合し、現物査定と引用の断り書きはカード群の手前の
@@ -132,15 +116,16 @@ function CaseCard({ c, index }: { c: CaseItem; index: number }) {
               指摘 18（先頭カードが最高額 ¥148,000 で、上から読む人が最初に触れる金額が最大値に
               なる）に合わせ、この1行は金額の「手前」に置く（打消し表示を強調表示より先に読ませる。
               R4_BRIEF B.3 の「金額より手前」を .model-chip に続いて二重に満たす）。 */}
-          <p className="case-note">
-            ※ 架空の想定額です。買取額は品物や状況により大きく異なります。
-          </p>
+          {/* ペルソナ第13周(1)②: 各カードで繰り返していた「※ 買取額は…」は、ページ上部の箱（.cases-hero-note）に1回だけにし、カードでは消した（カード内は金額が先）。 */}
           {/* ラウンド6 指摘（3/8＝2視点・High）: 「¥148,000円」と通貨記号「¥」と単位「円」が
               二重だった（6件すべて）。ページ内で最も大きい数字の誤植なので単位は1つに統一する。
               「円」側を残す: /business の vc-facts（業者側モデルケースの買取総額）が「円」のみで、
               2ページで表記が揃う。数字は <b> で括って tabular-nums を当て桁を揃える
               （<b> の既定 700 は使わず CSS で明朝 400 に戻す。正典「明朝のウェイトは 400/600 のみ」）。 */}
+          {/* ペルソナ第12周(4)②: 「作った例：」「（想定）」は外した（「架空」の表示が増えすぎたため。カード内は「想定のケース（架空）」だけ残す）。
+          ペルソナ第11周(3)④: 金額が太字で大きく目立っていた。本文に近い大きさ・太さにし、前に「作った例：」を付ける（旧ラベル「買取額の例」はこの前置きに統合） */}
           <div className="case-amount">
+            <span className="case-amount__pre">作った例の買取額 </span>
             <b>{c.amount.toLocaleString()}</b>
             <span>円</span>
           </div>
@@ -176,38 +161,26 @@ export default function ExamplesPage() {
       <section className="cases-hero">
         <div className="container">
           <span className="eyebrow">利用イメージ</span>
-          <h1>利用イメージ（モデルケース）</h1>
+          {/* ペルソナ第10周(3): 「モデルケース」は硬いので、見出しは平易に。ページの title・metadata・URL（layout.tsx）は変えない */}
+          <h1>こんなふうに進みます<span className="nw">（作った例）</span></h1>
           <p>
-            まとめて出品すると、どのように入札が集まり、成約に至るのか。サービスの流れがイメージできるモデルケースをご紹介します。
+            利用の流れを紹介します。
           </p>
-        </div>
-      </section>
-
-      {/* ============ サービス数値バー（事実ベースのみ） ============ */}
-      <div className="stats-bar">
-        <div className="container">
-          <div className="stats-bar-inner">
-            {STATS.map((s) => (
-              <div
-                className={`stats-item${s.minor ? " stats-item--minor" : ""}${
-                  s.text ? " stats-item--text" : ""
-                }`}
-                key={s.label}
-              >
-                {s.text ? (
-                  <div className="stats-txt">{s.text}</div>
-                ) : (
-                  <div className="stats-num">
-                    {s.num}
-                    {s.unit && <span>{s.unit}</span>}
-                  </div>
-                )}
-                <div className="stats-lbl">{s.label}</div>
-              </div>
-            ))}
+          {/* ペルソナ第8周(7): 1画面目が注意書きの箱で埋まっていた。箱は見出し1行＋本文2行に短縮し、字下げもやめた。
+              残りの詳細（写真・ケースのポイント・成果の保証）はカード一覧の直前の小さな注記（.cases-pre-note）に移した。
+              カード内の「架空」表示は 1 カード 1 回（想定のケース（架空））にそろえた。
+              DOM 順は「この箱 → カード（想定の注記）→ 金額」で、金額より手前（R4_BRIEF B.3）を維持する。 */}
+          {/* ペルソナ第9周(4)①: 「架空」の注記が3か所（この箱・絞り込み行の右端・一覧直前の段落）に出ていた。
+              ここ1つに集約し、絞り込み行の「すべて架空のモデルケース」・一覧直前の段落・一覧末尾の段落は削除した。
+              旧・段落の中身（写真・ケースのポイント・成果の保証）はこの箱の本文に収めた。 */}
+          <div className="cases-hero-note" role="note">
+            <p className="cases-hero-note__ttl">このページの例は、すべて架空の作った例です</p>
+            {/* ペルソナ第11周(3)②: 箱を本文2行程度に縮めた。「ケースのポイント」が体験談でない旨は各カードの見出し（想定）で示す */}
+            {/* ペルソナ第13周(1)①: 「架空」の言い方を「作った例」に統一（札・箱の見出し・h1）。②: カードの「※ 買取額は…」をここへ集約 */}
+            <p>実際の取引の記録でも、成果の保証でもありません。買取額は、業者が現物を見て決まります。</p>
           </div>
         </div>
-      </div>
+      </section>
 
       <div className="section">
         <div className="container">
@@ -224,25 +197,10 @@ export default function ExamplesPage() {
                   {f.label}
                 </button>
               ))}
-              <span className="filter-count">{filtered.length}件</span>
             </div>
-            {/* 絞り込み操作中も架空であることが視界から消えないようにする（R4_BRIEF E.1）。
-                PC は件数の隣、859px 以下はチップ列（横スクロール）の外＝常に見える位置に置く */}
-            <span className="filter-note">すべて架空のモデルケース</span>
+            {/* ペルソナ第13周(1)③: 「6件」が札の行の右端で孤立していた。札の下に「6件の作った例」と1行で出す */}
+            <span className="filter-count">{filtered.length}件の作った例</span>
           </div>
-
-          {/* 架空事例の明示（打消し表示）。R4 ラウンド5 指摘（4/14）: h1 直下に置くと
-              ページの入口が灰色の小文字の塊になり、視覚的な導入が無いまま注意書きの壁が
-              立っていた。文言は一切短縮せず（折りたたみにも入れない＝打消し表示を隠さない）、
-              打消しの対象＝カード群・金額の直前に移す。DOM 順は「注記 → カード（.model-chip）
-              → 金額」で、金額より手前という要件（R4_BRIEF B.3）を維持する。 */}
-          {/* ラウンド6 指摘（13）: カード内に散っていた断り書き（引用が架空である旨・現物査定）を
-              ここに一度だけ集約する。MODEL_CASE_NOTE は共有の正本（core 所有）なので、
-              このページの表示に必要な2文だけを後ろに足す。 */}
-          <p className="cases-hero-note" role="note">
-            {MODEL_CASE_NOTE}
-            カード内の「ケースのポイント」も架空のもので、実際の利用者の体験談ではありません。最終的な買取額は、業者が現物を確認したうえで決まります。
-          </p>
 
           {/* ============ 事例グリッド ============ */}
           <div className="cases-grid">
@@ -253,32 +211,24 @@ export default function ExamplesPage() {
             )}
           </div>
 
-          <p className="cases-note" role="note">
-            ※ 上記はサービスの利用イメージ（モデルケース）であり、実際の取引実績ではありません。買取額・入札数・成約までの日数は品物や状況により異なります。最終的な買取額は、訪問時に業者が現物を確認して決まります。
-          </p>
-
           {/* ============ CTA ============ */}
-          {/* 押す直前の安心1行（.section-cta / /signup の既存文言の再掲。新しい約束は足さない） */}
-          <p className="cases-assure">
-            カタヅケの利用料は無料　／　連絡が来るのは、あなたが選んだ1社だけ
-          </p>
           <Reveal className="cases-cta">
             <div className="cases-cta-inner">
               <RevealLines lines={["あなたの家の不用品、いくらになる？"]} />
               <p>
-                1点ずつ撮って、業者に競ってもらうだけ。
-                <br />
-                カタヅケの利用料はかかりません（出張・運搬・処分の費用の扱いは業者ごとに異なります）。
+                {/* ペルソナ第7周(5): <br> をやめ、文節で折る */}
+                <span className="nw">1点ずつ撮って、</span>
+                <span className="nw">業者に競ってもらうだけ。</span>
+                <span className="nw">カタヅケの利用料はかかりません</span>
+                <span className="nw">（出張・運搬・処分の費用の扱いは</span>
+                <span className="nw">業者ごとに異なります）。</span>
               </p>
-              <div className="cases-cta-actions">
-                <Link href="/create" className="btn btn-primary btn-lg">
-                  無料で出品してみる
-                  <Ic name="arrow" />
-                </Link>
-                <Link href="/photo-guide" className="btn btn-ghost btn-lg btn-swipe">
-                  撮影ガイドを見る
-                </Link>
-              </div>
+              {/* ペルソナ第9周(4)⑤: 箱の上に浮いていた中央揃えの1行（.cases-assure）を、箱の中の左揃えへ移した。
+                  押す直前の安心1行（/signup の既存文言の再掲。新しい約束は足さない） */}
+              {/* ペルソナ第10周(3): 利用料の説明が上の説明文（かかりません）と「無料」で2回あったため、この1行は連絡の件だけにした */}
+              <p className="cases-assure">連絡が来るのは、選んだ1社だけです</p>
+              {/* 締めのボタンはトップと同じ組（components/kdz/ListingCta）。 */}
+              <ListingCta className="cases-cta-actions hero-cta" noteClassName="cases-cta-line-note" />
             </div>
           </Reveal>
         </div>

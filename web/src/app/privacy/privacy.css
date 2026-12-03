@@ -14,7 +14,7 @@
 .legal-head {
   padding: clamp(26px, 4vw, 44px) 0 0;
 }
-.legal-head__inner { max-width: 760px; margin: 0 auto; padding-inline: 24px; }
+.legal-head__inner { max-width: var(--maxw-text); margin: 0 auto; padding-inline: 24px; }
 .legal-head__inner::after {
   content: "";
   display: block;
@@ -35,8 +35,12 @@
   letter-spacing: .02em; margin-top: 12px; line-height: 1.8;
 }
 
+/* ペルソナ第14周: ページ見出し直下の1行（第5条の一部が弁護士の確認前の記載であること）。小さい灰色にせず、本文色・16px・600 */
+.legal-head__pending { font-family: var(--ui); font-size: 16px; font-weight: 600; color: var(--ink); margin-top: 10px; line-height: 1.8; }
+.legal-head__pending a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+
 .legal-body {
-  max-width: 760px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
   padding: clamp(40px, 5vw, 72px) 24px clamp(64px, 8vw, 108px);
 }
@@ -62,7 +66,8 @@
 /* 目次（ラウンド5 指摘 12）。囲みは上下の 1px だけ・字面は --ui の小さいサイズに抑え、
    本文（明朝）より前に出ないようにする。PC は 2 列、560px 以下は 1 列。 */
 .pp-toc {
-  border-top: 1px solid var(--line);
+  /* ペルソナ第11周: 見出しブロックの下罫（.legal-head__inner::after）と上罫が二重に並んだため、上罫を外して1本にした */
+  border-top: 0;
   border-bottom: 1px solid var(--line);
   padding: 18px 0;
   margin-bottom: clamp(32px, 4vw, 44px);
@@ -93,8 +98,9 @@
 /* 第2条の冒頭の要約（ラウンド5 指摘 16）。第4条の注記（淡青＋青罫）と同じ見た目にすると
    同型の箱が 1 画面に 2 つ並ぶため、ここは囲みを持たない素の 1 段落にする。 */
 .legal-body.privacy-body .pp-lead {
-  font-size: 15px;
-  color: var(--body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--ink);
   line-height: 1.9;
   margin-bottom: 18px;
 }
@@ -118,7 +124,8 @@
   border: 1px solid var(--line);
   border-radius: 0;
   padding: 0 6px;
-  white-space: nowrap;
+  /* ペルソナ第10周: nowrap をやめた（長いラベルが隣の列に重なった）。ラベルは「必須」「任意」の短い2種類のみ */
+  white-space: normal;
 }
 .legal-body.privacy-body .pp-tag--req {
   color: var(--white);
@@ -126,16 +133,24 @@
   border-color: var(--blue);
 }
 .legal-body h3 { font-size: 15px; color: var(--ink); margin: 22px 0 8px; }
+/* ペルソナ第12周: 本文を /business と同じ 16px・400・--body に（旧 15px で細く薄く見えた）。表のセルは列幅の配分が 15px 前提のため据え置き */
 .legal-body p {
-  font-size: 15px;
-  color: var(--body);
+  font-size: 16px;
+  font-weight: 400;
+  text-wrap: pretty;
+  color: var(--ink);
   line-height: 1.9;
   margin-bottom: 14px;
 }
 .legal-body ul, .legal-body ol { padding-left: 20px; margin-bottom: 14px; }
+/* ペルソナ第11周: 印のない箇条書き（class なしの ul）に「・」を付け、1em のぶら下げインデントにした（/terms と同じ規則） */
+.legal-body ul:not([class]) { list-style: none; padding-left: 0; }
+.legal-body ul:not([class]) > li { position: relative; padding-left: 1em; }
+.legal-body ul:not([class]) > li::before { content: "・"; position: absolute; left: 0; }
 .legal-body li {
-  font-size: 15px;
-  color: var(--body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--ink);
   line-height: 1.85;
   margin-bottom: 6px;
 }
@@ -172,6 +187,24 @@
   overflow-wrap: break-word;
   line-break: strict;
 }
+/* ペルソナ第11周: 第5条の表（.pp-processors）は第2条と列の中身が違う（利用目的は長文・事業者名は欧文を含む）ため、
+   列幅を 30/30/40 に分け、第1列は keep-all をやめて文節で折る（auto-phrase）。第2条の 20/29/51 はそのまま。
+   カード積み（859px 以下）では下の @media が width を auto に戻す。 */
+@media (min-width: 860px) {
+  .legal-body.privacy-body .pp-processors th:nth-child(1),
+  .legal-body.privacy-body .pp-processors td:nth-child(1) { width: 30%; }
+  .legal-body.privacy-body .pp-processors th:nth-child(2),
+  .legal-body.privacy-body .pp-processors td:nth-child(2) { width: 30%; }
+  .legal-body.privacy-body .pp-processors th:nth-child(3),
+  .legal-body.privacy-body .pp-processors td:nth-child(3) { width: 40%; }
+}
+.legal-body.privacy-body .pp-processors td:nth-child(1),
+.legal-body.privacy-body .pp-processors td:nth-child(2),
+.legal-body.privacy-body .pp-processors td:nth-child(3) {
+  word-break: auto-phrase;
+  overflow-wrap: break-word;
+  line-break: strict;
+}
 .legal-body.privacy-body th {
   background: none;
   padding: 12px 16px 12px 0;
@@ -186,7 +219,7 @@
 }
 .legal-body.privacy-body td {
   padding: 14px 16px 14px 0;
-  color: var(--body);
+  color: var(--ink);
   border: 0;
   border-bottom: 1px solid var(--line);
   line-height: 1.85;
@@ -210,11 +243,15 @@
   border-left: 3px solid var(--blue);
   padding: 14px 18px;
   border-radius: 0;
-  font-size: 15px;
-  color: var(--body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--ink);
   margin: 20px 0;
   line-height: 1.8;
 }
+/* 1つの箱に複数段落を入れるとき（第5条の注記）。箱の中の段落は余白を詰める */
+.legal-body .note p { font-size: inherit; margin: 0 0 10px; }
+.legal-body .note p:last-child { margin-bottom: 0; }
 .legal-body .contact-link { color: var(--blue); text-decoration: underline; }
 .legal-body .footer-note { margin-top: 32px; color: var(--body-soft); font-size: 15px; }
 
@@ -311,3 +348,13 @@
     min-height: 44px;
   }
 }
+
+/* ペルソナ第13周: 日付「2026年11月18日」が「2026年11月／18日」と途中で折れたため、制定日・改定日をそれぞれ折り返し禁止にする（2つの日付の間の全角空白では折れる） */
+.nw-date { white-space: nowrap; }
+
+/* ペルソナ第14周: 目次の見出しが 400 の細字に見えた（原因: ペルソナ第12周で足した `.legal-body p {font-weight:400}` が、
+   より特異度の低い .pp-toc__label の 600 に勝っていた）。.legal-body 付きの特異度で 700 に戻し、terms・legal と同じにする */
+.legal-body .pp-toc__label { font-weight: 700; }
+
+/* ペルソナ第15周: 目次リンク内の文節は折り返し禁止（page.tsx の TOC.phrases） */
+.pp-toc__list .nw { white-space: nowrap; }

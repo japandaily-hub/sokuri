@@ -32,21 +32,33 @@ export default function LegalPage() {
         {/* 日付表記は /terms・/privacy と同じ「最終改定」に統一する。/legal は制定日の
             確証が無いため制定・施行は記載しない（推測で日付を作らない）。本文（クーリング・
             オフ欄の文言・「カタヅケの利用料は0円」ブロック）を改稿した日に更新すること。 */}
-        <div className="doc-meta">最終改定：2026年10月6日</div>
+        <div className="doc-meta"><span className="nw-date">最終改定：2026年10月6日</span></div>
 
+        {/* 目次（ラウンド5 指摘 12）: /terms・/privacy と同じ構えで本文の手がかりを置く。
+            ペルソナ第10周: 位置を h1・改定日の直後へ（/privacy と同じ順。冒頭の注記 .doc-lead より前）。 */}
+        <nav className="doc-toc" aria-label="このページの目次">
+          <p className="doc-toc__label">このページの内容</p>
+          <ol className="doc-toc__list">
+            <li><a href="#lg-1">サービス運営者情報</a></li>
+            <li><a href="#lg-2">サービス内容・取引条件</a></li>
+            <li><a href="#lg-3">返品・キャンセルについて</a></li>
+            <li><a href="#lg-4">個人情報の取り扱い</a></li>
+          </ol>
+        </nav>
+
+        {/* ペルソナ第15周（AD⑤）: 「…広告）に／基づき」と語の途中で折れたため、「に基づき、」を折り返し禁止にした（文言は変えていない） */}
         <p className="doc-lead">
-          本ページは、特定商取引に関する法律（特定商取引法）第11条（通信販売についての広告）に基づき、本サービスの運営者情報および取引条件を表示するものです。あわせて、訪問による買取（同法第58条の4に定める「訪問購入」）に関する事項を記載しています。
+          本ページは、特定商取引に関する法律（特定商取引法）第11条（通信販売についての広告）<span className="doc-nw">に基づき、</span>本サービスの運営者情報および取引条件を表示するものです。あわせて、訪問による買取（同法第58条の4に定める「訪問購入」）に関する事項を記載しています。
         </p>
 
         {/* ユーザーの費用（表に埋めず、表の前に単独で置く）。
             N-1（2周目監査・高）: 0円なのは運営者（カタヅケ）に支払う利用料に限る。業者との取引の費用
             （出張・運搬・処分）は業者ごとに異なる（/faq「費用・料金」と同じ書き方）ため、同じ視野に書く。 */}
         <section className="doc-free" aria-label="カタヅケの利用料">
-          <p className="doc-free__num" aria-hidden="true">
-            ¥0
-          </p>
+          {/* ペルソナ第3周: 大きな「¥0」の数字の塊を消し、見出しの文「カタヅケの利用料は0円です。」だけにした。
+              打消し（運営者に支払う利用料に限る・業者との取引の費用は業者ごとに異なる）は直下の .doc-free__sub で同じ視野に残す。 */}
           <div className="doc-free__body">
-            <p className="doc-free__lead">カタヅケの利用料は0円です。</p>
+            <h2 className="doc-free__lead">カタヅケの利用料は0円です。</h2>
             <p className="doc-free__sub">
               出品からお断りまで、運営者からユーザーに利用料の請求はありません。成約に至った場合も同じです。出張・運搬・処分にかかる費用の扱いは業者ごとに異なりますので、成約前にお確かめください。買取を行うのは登録業者であり、運営者（カタヅケ運営事務局）は買取取引の当事者ではありません。
             </p>
@@ -75,20 +87,10 @@ export default function LegalPage() {
             </li>
           </ul>
           <p className="doc-assure__more">
-            運営が大切にしていること（3点）は <Link href="/company">カタヅケについて</Link> に記載しています。
+            {/* ペルソナ第3周: company の実際（節「入札・連絡先・料金の扱い」・5項目）に合わせた。旧「運営が大切にしていること（3点）」は company に存在しない見出し・項目数だった。 */}
+            入札・連絡先・料金の扱い（5項目）は <Link href="/company">カタヅケについて</Link> に記載しています。
           </p>
         </section>
-
-        {/* 目次（ラウンド5 指摘 12）: /terms・/privacy と同じ構えで本文の手がかりを置く */}
-        <nav className="doc-toc" aria-label="このページの目次">
-          <p className="doc-toc__label">このページの内容</p>
-          <ol className="doc-toc__list">
-            <li><a href="#lg-1">サービス運営者情報</a></li>
-            <li><a href="#lg-2">サービス内容・取引条件</a></li>
-            <li><a href="#lg-3">返品・キャンセルについて</a></li>
-            <li><a href="#lg-4">個人情報の取り扱い</a></li>
-          </ol>
-        </nav>
 
         {/* 運営者情報 */}
         <RevealLines
@@ -190,7 +192,7 @@ export default function LegalPage() {
             <tr>
               <th>ユーザー負担費用</th>
               <td>
-                カタヅケの利用料は<strong style={{ color: "var(--green)" }}>無料</strong>
+                カタヅケの利用料は<strong style={{ color: "var(--ink)" }}>無料</strong>{/* ペルソナ第11周: 緑をやめ太字・--ink に */}
                 （出品からお断りまで、成約後も運営者への費用はかかりません）
                 <br />
                 <span className="note">

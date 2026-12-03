@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { Reveal, RevealLines } from "@/components/kdz/interactions";
+import { ListingCta } from "@/components/kdz/ListingCta";
+import { RevealLines } from "@/components/kdz/interactions";
 import { publicPageMetadata } from "@/lib/seo";
 import "./company.css";
 
@@ -34,17 +35,37 @@ const COMPANY_ROWS: { th: string; td: React.ReactNode }[] = [
      運用条件なので、ここにも同じ文言で並べる（新しい約束ではない）。 */
   {
     th: "お問い合わせ",
+    /* ペルソナ第4周: フォームを先に、gmail のアドレスは「またはメール」に格下げ（フォームが窓口の主、メールは代替）。 */
     td: (
       <>
-        <a href="mailto:katazuke.info@gmail.com">katazuke.info@gmail.com</a>
+        <Link href="/contact">お問い合わせフォーム</Link>
         <span className="company-table__or">
-          または<Link href="/contact">お問い合わせフォーム</Link>
+          またはメール: <a href="mailto:katazuke.info@gmail.com">katazuke.info@gmail.com</a>
         </span>
         <span className="company-table__or">通常3営業日以内にご返信します。</span>
+        {/* ペルソナ第11周（美咲）: 営業のご連絡はお断りしている旨を窓口の行に明記。
+            「返信は運営者本人が行います」は書かない: 実装・文書に根拠が無い（contact/page.tsx:204 は「担当：カタヅケ運営事務局」とだけ記す）。 */}
+        <span className="company-table__or">営業のご連絡はお断りしています。</span>
       </>
     ),
   },
   { th: "事業内容", td: "不用品買取マッチングプラットフォームの運営" },
+  /* ペルソナ第4周: 開示請求の導線を、表の下の別枠（.about-disclose）から表の最終行へ移した。
+     根拠: legal/page.tsx（代表者名・詳細住所・電話番号は請求があれば遅滞なく開示）、contact/page.tsx の種別 disclosure。 */
+  {
+    th: "代表者名・詳細住所・電話番号",
+    td: (
+      <>
+        請求により開示します（<Link href="/legal" className="nw">特定商取引法に基づく表記</Link>）。
+        {/* ペルソナ第12周（美咲）: 請求の方法を1行で示す。種別名は contact/page.tsx:302 の option「事業者情報の開示請求」と同じ。
+            対応期限などの約束は書かない（根拠が無い）。 */}
+        <span className="company-table__or">お問い合わせフォームで、種別「事業者情報の開示請求」を選んでください。</span>
+        <span className="company-table__or">
+          <Link href="/contact?category=disclosure">開示を請求する →</Link>
+        </span>
+      </>
+    ),
+  },
 ];
 
 /**
@@ -61,7 +82,7 @@ const ASSURE: { h: string; p: string }[] = [
     h: "連絡先は交渉成立後に開示",
     p: "カタヅケのサービス上で業者に渡るのは、交渉が成立した1社への詳細な住所と連絡用のメールアドレスだけです。氏名・電話番号は渡りません。訪問時には、業者が法令に基づき本人確認をする場合があります。",
   },
-  { h: "カタヅケの利用料は0円", p: "出品からお断りまで、成約後もかかりません。出張・運搬・処分の費用の扱いは業者ごとに異なります。" },
+  /* ペルソナ第4周: 「カタヅケの利用料は0円」は /legal・トップの料金節と重複するため、この節からは外した（2×2 にそろえるため）。 */
 ];
 
 /**
@@ -114,41 +135,33 @@ const VENDOR_NOTES: { h: string; p: React.ReactNode }[] = [
 ];
 
 /**
- * 私たちが大切にすること（デザインの VALUES）。
- * 各項に検証できる事実の1文（fact）を添える。実績値・体験談は置かない。
- * 2026-11-19 写真の見直し第2弾: 比喩の静物（ガラスの立方体・器の輪）と /business からの
- * 使い回し（biz-req-docs）は作り物に見えるため、画像を外して文字だけのカードにした。
+ * 入札・連絡先・料金の扱い（5項目を1つの2列グリッドに）。
+ * ペルソナ第3周: 上段（安心の3点）が3列・下段（旧 VALUES）が2列でグリッドが変わっていたため、1つの2列にまとめた。
+ * 並びは 登録業者／連絡先 → 入札の見比べ／トラブル仲介（2×2。ペルソナ第4周で重複する0円項目を外した）。
+ * 出典: ASSURE 各項の出典コメント（上）、入札の一覧＝business/page.tsx FLOW 3、口コミの掲載方針＝vendors/page.tsx ReviewPolicy、
+ * 仲介の窓口＝contact/page.tsx 種別「トラブル・クレーム」（"trouble"）。実績値・体験談は置かない。
  */
-const VALUES: { title: string; body: string; fact: React.ReactNode | null }[] = [
+const FACTS: { h: string; p: React.ReactNode }[] = [
+  ASSURE[0],
+  ASSURE[1],
   {
-    title: "透明性",
-    body: "入札価格・評価情報をユーザーに公開します。納得して判断できる環境を作ります。",
-    /* 第6周: 利用料0円は「考え方」の頭の安心の3点で述べるため、ここでは繰り返さない */
+    h: "届いた入札は、すべて見比べられる",
     /* AD: 「見比べられ／ます。」と取り残されたため、述語をひとまとまりにする */
-    fact: (
+    p: (
       <>
-        届いた入札の金額は、すべて一覧で<span style={{ whiteSpace: "nowrap" }}>見比べられます。</span>
+        ユーザーに届いた入札の金額は、すべて一覧で見比べられます。業者の評価と口コミは、成約したユーザーの投稿をそのまま掲載する方針です。
       </>
     ),
   },
   {
-    title: "安全・安心",
-    /* p4（田中さん・美咲さん）: 許可の確認は運営者情報・業者向けの節で述べているため、ここでは繰り返さず
-       「困ったときの窓口」に絞る（仲介は従来この欄に書いていた事実のまま） */
-    body: "困ったときに、ひとりで業者と向き合わなくて済むようにします。",
-    fact: (
+    h: "トラブルは、運営が仲介する",
+    p: (
       <>
         トラブルが起きたときは、
         <Link href="/contact">お問い合わせ（トラブル・クレーム）</Link>
         からご連絡ください。運営が業者との連絡を仲介します。
       </>
     ),
-  },
-  {
-    title: "サーキュラーエコノミー",
-    body: "まだ使えるものが、廃棄ではなく再流通に回ることを目指します。",
-    /* p4: 「古物商許可を受けた登録業者」の3回目の言い直しだったため補足を外す */
-    fact: null,
   },
 ];
 
@@ -158,14 +171,16 @@ export default function CompanyPage() {
       {/* ============ ヒーロー（見出し＋独立した写真帯・LCP） ============
           文字は写真に重ねない: 見出しは写真の上、写真は直下の細い帯（.kdz-photo--strip） */}
       <section className="kdz-lead">
-        <div className="container">
+        {/* ペルソナ第4周: h1 の左端を本文と同じ列（.co-lead = --maxw-text）にそろえた。写真だけ .container の全幅。 */}
+        <div className="co-lead">
           <h1>
             「片付ける」を、
             <br />
             もっとかんたんに。
           </h1>
         </div>
-        <div className="container kdz-strip">
+        {/* ペルソナ第10周: 写真も本文と同じ列幅（.co-lead）にし、写真の左端と見出し・本文の左端を1本にした（旧 .container の全幅で2本に割れた）。 */}
+        <div className="co-lead kdz-strip">
           <figure className="kdz-photo kdz-photo--strip co-hero-photo">
             <img
               src="/img/v2/co-band.webp"
@@ -182,23 +197,22 @@ export default function CompanyPage() {
       </section>
 
       <div className="about-wrap">
-        <p className="about-lead">
+        {/* ペルソナ第11周（美咲）: スマホで「選べる／プラットフォームです」「運営は／個人事業の」と句の途中で割れたため .nw で束ねたが、
+            ペルソナ第12周: 束ねた句が丸ごと次行へ落ち、前の行の右に 60〜80px の空きができた（AD）ため、.nw を外し、
+            company.css の text-wrap: pretty ＋ auto-phrase だけに任せる。 */}
+        {/* ペルソナ第15周（AD⑤）: 「自分で／選べる」と句の途中で折れた。2行に収まる PC 幅だけ text-wrap: balance（company.css の .about-text--lead）で、
+            行を文節の切れ目の近くでそろえる（3行以上になるスマホでは使わない。第12周の指摘）。文言は変えていない。 */}
+        <p className="about-text about-text--lead">
           カタヅケは、家の不用品をまとめて出品し、複数の業者の入札を見比べて自分で選べるプラットフォームです。
         </p>
 
-        {/* ============ ミッション（白地＋左罫） ============ */}
-        <div className="mission-card">
-          <blockquote>
-            「不用品を手放すことは、新しい暮らしのはじまり。その最初の一歩を、もっと気軽に、もっと納得できるものにしたい。」
-          </blockquote>
-          <p>
-            引越し・遺品整理・断捨離。それぞれのライフイベントで生まれる不用品には、まだ価値があります。カタヅケは、ユーザーと誠実な買取業者をつなぐことで、その価値を適切に届けます。
-          </p>
-          {/* 署名。運営者メッセージの書き手を明示する（ラウンド4 指摘: 誰が運営しているのか分からない）。
-              記載は運営者情報テーブルと同一の確定値のみで、代表者名・肩書は /legal のとおり
-              請求時開示のため書かない。人物写真は置かない（CONSTRAINTS §3・R4 D の維持項目）。 */}
-          <p className="mission-sign">カタヅケ運営事務局</p>
-        </div>
+        {/* ============ 運営の要点（本文の段落） ============
+            ペルソナ第3周: 事実の文が「引用」の箱（左線＋白地＋署名）のままだったため、箱と署名をやめて本文の段落にした。
+            ペルソナ第7周: 引用「不用品を手放すことは…」は根拠が書けないため外し、運営形態・確認の範囲という事実にした。
+            根拠: 個人運営＝上の COMPANY_ROWS「運営形態」、古物商許可の確認＝ASSURE 1 つ目（/business の登録要件）。 */}
+        <p className="about-text">
+          引越し・遺品整理・断捨離で出る不用品を、まとめて1件として出品できます。運営は個人事業のカタヅケ運営事務局で、買取を行う登録業者の古物商許可は運営が確認します。
+        </p>
 
         {/* ============ 運営者情報テーブル（掲載項目は現行のまま） ============
             表の直下に開示請求の導線のみを置く。代表者名・番地・電話番号の扱いは
@@ -221,41 +235,31 @@ export default function CompanyPage() {
               </tbody>
             </table>
           </div>
-          <p className="about-disclose">
-            個人で運営しているため、代表者名・詳細な住所（番地等）・電話番号は常時掲載していません。
-            <Link href="/legal">特定商取引法に基づく表記</Link>
-            のとおり、ご請求があれば遅滞なく開示します。
-          </p>
-          {/* 第6周 PDCA（田中さん）: 文の後ろの小さなリンクでは見落とすため、枠の直下にボタンの形で置く */}
-          <p className="about-disclose__cta">
-            <Link href="/contact?category=disclosure" className="btn btn-ghost about-disclose__btn">
-              開示を請求する
-            </Link>
+          {/* ペルソナ第12周（田中）: 業者登録の入口が本文の最後（「買取業者の方」列）にしか無く、運営者を確かめに来た業者が
+              表を読んだあとに進む先が見えなかったため、表の直後に業者向けの1行リンクを置く（主ボタンは末尾の列のまま）。 */}
+          <p className="co-vendor-jump">
+            <Link href="/business">業者の方：登録の条件と流れを見る →</Link>
           </p>
         </div>
 
         {/* ============ 私たちが大切にすること ============ */}
         <div className="about-section">
-          <span className="eyebrow">考え方</span>
-          <RevealLines lines={["私たちが大切にすること"]} />
+          <span className="eyebrow">しくみ</span>
+          {/* ペルソナ第7周: 決まり文句の見出し「私たちが大切にすること」→ 中身（入札・連絡先・料金の扱い）を言う見出し */}
+          <RevealLines lines={["入札・連絡先・料金の扱い"]} />
           {/* 安心の3点（再掲）。第6周で「運営者情報」の表の前からここへ移した */}
-          <ul className="co-assure" aria-label="ご利用にあたっての安心の3点">
-            {ASSURE.map((a) => (
-              <li key={a.h}>
-                <b>{a.h}</b>
-                <span>{a.p}</span>
+          <ul className="co-facts" aria-label="入札・連絡先・料金の扱い">
+            {FACTS.map((f) => (
+              <li key={f.h}>
+                <b>{f.h}</b>
+                <span>{f.p}</span>
               </li>
             ))}
           </ul>
-          <div className="values-grid">
-            {VALUES.map((v, i) => (
-              <Reveal as="div" className="value-card" stagger={i} key={v.title}>
-                <strong>{v.title}</strong>
-                <p>{v.body}</p>
-                {v.fact ? <p className="value-fact">{v.fact}</p> : null}
-              </Reveal>
-            ))}
-          </div>
+          {/* ペルソナ第4周: 0円の項目をグリッドから外した代わりに、利用料の言及は注記の1行に残す。
+              public-copy-guard.test.mts「無料の表示の近くに、業者との取引の費用の注記がある（N-1）」は /company に「出張・運搬・処分」を要求するため、
+              0円と同じ文の中に置く（出典: /legal の「カタヅケの利用料は0円」ブロック）。 */}
+          <p className="co-facts-note">カタヅケの利用料は0円です。出張・運搬・処分にかかる費用の扱いは、業者ごとに異なります。</p>
         </div>
 
         {/* ============ 業者の方へ：お預かりする情報の扱い（既出の事実の再掲） ============
@@ -267,7 +271,8 @@ export default function CompanyPage() {
           <p className="co-vendor-lead">
             ご登録の際にお預かりする書類と口座情報の扱いです。登録条件は<Link href="/business">業者向けページ</Link>をご覧ください。
           </p>
-          <details className="co-vendor-details">
+          {/* ペルソナ第10周: 初期表示で開く（業者が口座・許可証の扱いを探す面なので、たたんだままだと読まれない） */}
+          <details className="co-vendor-details" open>
             <summary>お預かりする情報の扱いを開く（{VENDOR_NOTES.length}項目）</summary>
             <ul className="co-vendor">
               {VENDOR_NOTES.map((v) => (
@@ -288,17 +293,26 @@ export default function CompanyPage() {
             この CTA の直上は VALUES 節（FOR VENDORS 節はその手前）で、/company は依頼者も読む面。
             依頼者の出口を消すのではなく、宛先の対応を明示して受け手の入れ替わりを解消する。 */}
         <div className="about-cta">
-          <h3>一緒に、片付けをもっと良くしませんか？</h3>
-          <p>
-            売りたい方は「出品してみる」からお進みください。業者登録・提携のご相談は「お問い合わせ」からお送りください。
-          </p>
-          <div className="about-cta-btns">
-            <Link href="/create" className="btn btn-primary btn-lg">
-              出品してみる
-            </Link>
-            <Link href="/contact" className="btn btn-ghost btn-lg btn-swipe">
-              お問い合わせ
-            </Link>
+          {/* ペルソナ第3周: 締めの見出しを事実（誰がどこへ進むか）に。売りたい方はトップと同じ LINE＋メールの組に差し替え。 */}
+          <h3>売りたい方・業者の方の入口</h3>
+          <div className="about-cta-cols">
+            <div>
+              <p className="about-cta-who">売りたい方</p>
+              <ListingCta className="about-cta-group" noteClassName="about-line-note" />
+            </div>
+            <div>
+              <p className="about-cta-who">買取業者の方</p>
+              <div className="about-cta-group">
+                {/* ペルソナ第7周: 業者向けの出口。/vendors と同型の「業者登録の詳細を見る」 */}
+                {/* ペルソナ第4周: 業者向けの主導線は藍の主ボタン、お問い合わせは文字リンクに下げた */}
+                <Link href="/business" className="btn btn-primary">
+                  業者登録の詳細を見る
+                </Link>
+                <Link href="/contact" className="about-cta-textlink">
+                  お問い合わせ
+                </Link>
+              </div>
+            </div>
           </div>
         </div>
       </div>

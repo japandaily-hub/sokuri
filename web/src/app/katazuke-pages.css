@@ -106,9 +106,11 @@
 .notice .btn-ghost, .notice .btn { white-space: normal; line-height: 1.4; }
 
 /* 信頼行 */
-.trust-row { display: flex; gap: 18px; margin-top: 22px; justify-content: center; flex-wrap: wrap; }
-.trust-item { display: flex; align-items: center; gap: 5px; font-size: 15px; color: var(--body-soft); }
-.trust-item svg { width: 13px; height: 13px; fill: none; stroke: var(--primary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* ペルソナ第7周: アイコンを撤去し文字だけの ul にした（components/kdz/auth.tsx TrustRow）。
+   項目の区切りは中黒相当の細い縦線。高齢のペルソナ向けに 15px → 16px・本文色。 */
+/* 8周目: 縦線の区切りは折り返すと2行目の先頭に線だけ残った（AD・依頼者）。縦に2行で並べ、線は使わない。 */
+.trust-row { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 22px 0 0; padding: 0; list-style: none; }
+.trust-item { font-size: 16px; color: var(--body); line-height: 1.6; text-align: center; }
 
 /* 新規登録/ログイン誘導 */
 .auth-switch { text-align: center; margin-top: 24px; font-size: 15px; color: var(--body-soft); line-height: 1.75; }
@@ -130,24 +132,41 @@
 }
 .btn-line-auth:hover { background: #05b34c; /* LINE ブランド色の濃淡（共通 .btn-line の hover と同じ） */ }
 .btn-line-auth:disabled { opacity: .7; cursor: default; }
+/* ペルソナ第7周: 同意前（aria-disabled）は「まだ押せない」と見分けられる形にする。
+   3周目は薄い緑が「壊れている」と読まれ通常色に戻したが、7周目は通常色の緑が「押せるのに反応しない」と
+   読まれ高齢のペルソナが止まった。薄くするのではなく、生成り地＋濃い枠＋墨文字の「待機中」の形にし、
+   同意を入れた瞬間に LINE 緑へ変わる。押されたときの案内（チェック欄へのフォーカス・理由文の強調）は従来どおり。 */
+/* ペルソナ第9周(2): 淡い緑の地＋緑の枠は「もう押せる」に見えた。同意前は灰色の地＋灰色の枠にし（文字は墨色。灰地 #e8e8e8 前後の上で 12:1 以上）、
+   チェックを入れた後だけ緑にする。 */
+.btn-line-auth[aria-disabled="true"] { background: color-mix(in srgb, var(--ink) 10%, var(--white)); color: var(--body-soft); /* ペルソナ第10周(4)②: 文字も灰色に（--body-soft #4f4a43 は灰地の上で 7:1 前後＝4.5 以上） */ box-shadow: inset 0 0 0 2px var(--line-strong); cursor: default; }
+.btn-line-auth[aria-disabled="true"]:hover { background: color-mix(in srgb, var(--ink) 10%, var(--white)); }
+/* 8周目: 生成り地＋灰の枠は、緑の LINE ボタンと認知されず「主に勧める道」がメールの藍ボタンへ逆転した（AD）。
+   LINE 緑の枠＋ごく淡い緑の地に変え、LINE のボタンであることは保ったまま「まだ押せない」形にした。
+   墨文字（--ink）は淡い地の上で十分なコントラストを持つ。 */
 
 /* LINE ボタンの上の必須同意（N-2・N-9。components/kdz/auth.tsx の LineConsentAuth）。
    メール登録の .agree-row（signup.css）と同じ構え・寸法に揃え、幅はボタンと同じ 360px で中央寄せ。
-   ペルソナ評価（3周目）: 同意前のボタンは薄くせず通常の色のまま（aria-disabled。薄い緑は「壊れている」と読まれた）。
+   ペルソナ評価（3周目）: 同意前のボタンは薄くしない（薄い緑は「壊れている」と読まれた）。7周目からは上の「待機中」の形。
    押されたらチェック欄へフォーカスし、下の理由文を danger 色で強調する（.is-alert）。
    説明・注記・理由文はすべて左そろえ（フォームの左端とそろえる）。ボタンも左端に置く。 */
 .line-consent { max-width: 360px; margin-left: 0; margin-right: auto; }
+/* ペルソナ第12周(2): 語の途中の折れ（「そのまま登録できま／す。」等）を文節単位で防ぐ */
+.line-consent p, .line-consent label { word-break: auto-phrase; }
 .line-consent__agree { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; }
-.line-consent__cb { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--blue); margin-top: 2px; cursor: pointer; }
-.line-consent__agree label { font-size: 15px; color: var(--body); line-height: 1.75; cursor: pointer; text-align: left; }
+.line-consent__cb { width: 24px; height: 24px; /* ペルソナ第7周: 20px → 24px（押しやすさ） */ flex-shrink: 0; accent-color: var(--blue); margin-top: 2px; cursor: pointer; }
+.line-consent__agree label { font-size: 16px; color: var(--body); line-height: 1.75; cursor: pointer; text-align: left; }
 .line-consent__agree a { color: var(--blue); font-weight: 600; text-decoration: underline; }
-/* 共通 .req（藍地に白字）を打ち消し、ここは地なしの文字だけにする。藍地に --danger の赤字だと読めない */
-.line-consent__agree .req { margin-left: 6px; font-size: 15px; font-weight: 700; color: var(--danger); background: none; padding: 0; }
+/* 8周目: 「必須」は他の入力欄と同じ共通 .req（藍地に白字）にそろえる（AD「赤い文字と藍の札が同じ画面で混在」）。
+   旧: 地なしの赤字に打ち消していた。ここでは左の間隔だけ足す。 */
+.line-consent__agree .req { margin-left: 6px; }
 .line-consent .btn-line-auth { margin-left: 0; }
-.line-consent__hint { margin: 8px 0 0; font-size: 15px; color: var(--body-soft); line-height: 1.7; text-align: left; text-wrap: pretty; }
+/* ペルソナ第10周(4)③: チェックボックス行の直下に置く（ラベルの文字頭 36px＝チェック 24px＋隙間 12px にそろえる） */
+.line-consent__hint { margin: -6px 0 12px 0; font-size: 16px; color: var(--body); line-height: 1.7; text-align: left; text-wrap: pretty; }
 .line-consent__hint.is-alert { color: var(--danger); font-weight: 700; }
+/* ペルソナ第15周（追加・共通への最小の追記）: 未同意でボタンが押されたときだけ、同意の四角に --danger の 2px 枠を付ける（チェックで消える） */
+.line-consent__cb.is-alert { outline: 2px solid var(--danger); outline-offset: 2px; }
 /* LINE ブロックの直前の説明（同意が必要な理由。消さない）。13px・中央そろえから 15px・左そろえへ。 */
-.line-consent__lead { max-width: 360px; margin: 0 0 12px; font-size: 15px; line-height: 1.75; color: var(--body-soft); text-align: left; }
+.line-consent__lead { max-width: 360px; margin: 0 0 12px; font-size: 16px; line-height: 1.75; color: var(--body); text-align: left; }
 /* タッチ端末: チェックボックスの行全体を 44px 以上のタップ領域にする（M-12 と同じ基準） */
 @media (pointer: coarse) {
   .line-consent__agree { min-height: 44px; align-items: center; }

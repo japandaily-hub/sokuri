@@ -11,15 +11,17 @@
 /* 帯直下の見出しブロック（h1 と /faq 導線）。
    r1 レビュー: 1px の囲みが付くと「ページ見出し」ではなく「カード1枚」に見え、
    帯 → 箱 → フォーム外枠と囲みが3重に続く。囲みは持たせず（r2 で下ヘアラインも撤去。
-   区切りは余白1段）、左端は下のフォーム（.contact-wrap = .container 内の 720px）と
+   区切りは余白1段）、左端は下のフォーム（.contact-wrap = .container 内の --maxw-text）と
    同じ縦のラインに載せる。 */
 /* 左右の余白は .ct-head__box 側だけが持つ（.ct-head にも置くと 560px 以下で
    二重に効き、フォームカード（.container の 18px）と左端がずれる）。 */
 .ct-head {
   padding: clamp(28px, 4vw, 44px) 0 0;
 }
+/* ペルソナ第9周: 本文列の幅は共通変数 --maxw-text（katazuke.css・760px）にそろえた（旧 720px の直書き）。
+   company・legal・vendors など他の文章ページと同じ幅・同じ左端になる（左右 24px の余白もそのまま）。 */
 .ct-head__box {
-  max-width: 720px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
   background: none;
   border: 0;
@@ -53,16 +55,17 @@
   text-wrap: balance;
 }
 .ct-head p {
-  color: var(--body);
-  font-size: 15px;
-  margin-top: 14px;
-  line-height: 1.9;
+  color: var(--ink);
+  font-size: 16px; /* ペルソナ第8周: 補足は 16px 以上・本文色（以下、15px→16px / 13px→16px は同じ理由） */
+  margin-top: 10px;
+  line-height: 1.8;
 }
+.ct-head .nw { white-space: nowrap; } /* ペルソナ第10周: 「下のフォームへ。」の折れ防止 */
 /* /faq 導線。ここに罫は入れない（短い間隔に 2 本の罫が並ぶと囲みが
    重なって見える・r1/r2 レビュー） */
 .ct-head__faq {
-  margin-top: 18px;
-  font-size: 15px;
+  margin-top: 8px;
+  font-size: 16px;
 }
 .ct-head__faq a {
   color: var(--blue);
@@ -72,12 +75,14 @@
 .ct-head__faq a::after { content: " →"; text-decoration: none; }
 
 /* 冒頭の小さな案内（出品のログイン導線とフォームの返信方法）。囲み・ボタンは持たせない。 */
+/* ペルソナ第8周: フォームの後ろ（カード内の末尾）へ移した。auto-phrase は外し、text-wrap:pretty だけにする。 */
 .ct-line-note {
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--ink);
   line-height: 1.85;
-  margin: 0 0 24px;
-  word-break: auto-phrase;
+  margin: 28px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
   text-wrap: pretty;
 }
 .ct-line-note a {
@@ -89,7 +94,7 @@
 
 /* フォームカード */
 .contact-wrap {
-  max-width: 720px;
+  max-width: var(--maxw-text); /* ペルソナ第9周: 旧 720px。.ct-head__box と同じ共通変数 */
   margin: 0 auto;
   padding-bottom: clamp(64px, 8vw, 108px);
 }
@@ -102,7 +107,7 @@
 }
 .form-section-label {
   font-family: var(--goth);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: .08em;
   color: var(--primary);
@@ -110,8 +115,8 @@
 }
 .form-owner {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   line-height: 1.8;
   margin-bottom: 24px;
   padding-bottom: 14px;
@@ -129,14 +134,15 @@
 .contact-wrap .field-row .field { margin-bottom: 24px; }
 .contact-wrap .field label {
   display: block;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--ink);
   margin-bottom: 8px;
 }
 .contact-wrap .field label .req {
   display: inline-block;
-  font-size: 15px;
+  white-space: nowrap;
+  font-size: 16px;
   font-weight: 600;
   color: var(--white);
   background: var(--blue);
@@ -146,11 +152,12 @@
   vertical-align: middle;
   letter-spacing: .04em;
 }
-/* 同意文では「必須」の札を文の前に置く（スマホで札だけ次の行へ落ちないように） */
-.contact-wrap .field label .req.req--lead { margin-left: 0; margin-right: 8px; }
+/* ペルソナ第8周: 同意文の「必須」の札は文の後ろに置く（先頭だと「同意し／ます」と折れた）。
+   旧 .req--lead（文の前に置く書き方）は廃止。「に同意します」は途中で折らない。 */
+.contact-wrap .field label .nowrap { white-space: nowrap; }
 .contact-wrap .field label .opt {
   display: inline-block;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--body-soft);
   background: var(--white); /* 背景を明示（axe が背景を判定できず 1.56:1 と報告した対策・profile と同型） */
@@ -164,7 +171,7 @@
 .contact-wrap .field textarea {
   width: 100%;
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   color: var(--ink);
   background: var(--white);
   border: 1px solid var(--line);
@@ -174,8 +181,10 @@
   appearance: none;
   line-height: 1.6;
 }
+/* ペルソナ第8周: 入力例（プレースホルダ）を濃い灰に。ブラウザ既定の opacity（Firefox は約 .54）で薄まらないよう 1 に固定。
+   入力値（--ink）との区別は「例）」の文字と、わずかな色の差で持つ。 */
 .contact-wrap .field input::placeholder,
-.contact-wrap .field textarea::placeholder { color: var(--body-soft); }
+.contact-wrap .field textarea::placeholder { color: var(--body-soft); opacity: 1; }
 .contact-wrap .field input:focus,
 .contact-wrap .field select:focus,
 .contact-wrap .field textarea:focus {
@@ -194,11 +203,15 @@
    寸法・色（12px・--body-soft・margin-top 5px）に合わせ、ページ側にスコープする。 */
 .contact-wrap .field-hint {
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   margin-top: 5px;
   line-height: 1.6;
 }
+/* ペルソナ第15周: 種別の補足・送信ボタン下の注記の中の、短いまとまり（「取引中のトラブル」「（通常3営業日以内）」など）は折り返さない */
+.contact-wrap .submit-area .note .nw { white-space: nowrap; }
+/* ペルソナ第16周: 種別補足の .nw はスマホで「取引中のトラブルは」の短い行を生んだため、PC だけに効かせる */
+@media (min-width: 860px) { .contact-wrap .field-hint .nw { white-space: nowrap; } }
 /* フォーム系はファイル冒頭の方針どおり .contact-wrap 配下にスコープする
    （/business・/create にも .field-row があるため、素の .field-row で書かない）。 */
 .contact-wrap .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -251,13 +264,17 @@
 .submit-area .btn-submit:disabled { opacity: .6; cursor: not-allowed; }
 .submit-area .note {
   align-self: stretch;
-  font-size: 13px;
-  color: var(--body-soft);
+  /* ペルソナ第8周: 13px → 16px・本文色。auto-phrase は外し（「通常／3営業日」と割れた）、text-wrap:pretty だけにする */
+  font-size: 16px;
+  color: var(--body);
   text-align: left;
-  line-height: 1.75;
-  word-break: auto-phrase;
+  line-height: 1.8;
   text-wrap: pretty;
 }
+/* リンク文字は折り返さない（ペルソナ第9周: 最下部の「プライバシ／ーポリシー」の防止） */
+.submit-area .note a,
+.ct-line-note a,
+.contact-wrap .field label a { white-space: nowrap; }
 .submit-area .note a {
   color: var(--blue);
   text-decoration: underline;
@@ -291,8 +308,8 @@
   margin-bottom: 12px;
 }
 .thanks p {
-  color: var(--body-soft);
-  font-size: 15px;
+  color: var(--body);
+  font-size: 16px;
   line-height: 1.9;
   margin-bottom: 28px;
 }
@@ -300,12 +317,13 @@
 /* 業者向けの案内（ラウンド5 指摘 18）。フォームカードの手前に 1 行だけ置く。
    囲みは持たせない（.ct-head と同じ「罫と余白だけで区切る」構え）。 */
 .ct-biz-note {
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   line-height: 1.85;
-  margin: 0 0 24px;
+  margin: 24px 0 0; /* ペルソナ第14周: フォームカードの下へ移したので余白は上に */
 }
 .ct-biz-note a {
+  white-space: nowrap; /* ペルソナ第14周: 太字リンクが2行に割れていた（「業者登録のお申し込み」10字は1行に収まる） */
   font-weight: 600;
   color: var(--blue);
   text-decoration: underline;
@@ -314,7 +332,6 @@
 
 /* レスポンシブ */
 @media (max-width: 680px) {
-  .ct-line-note { margin-bottom: 20px; }
   /* 縦に畳んだ行の間隔は各 .field の margin-bottom（24px）だけで取り、
      row-gap を足さない。これでフォーム全体が 24px 一定の縦リズムになる。 */
   .contact-wrap .field-row { grid-template-columns: 1fr; row-gap: 0; column-gap: 0; }

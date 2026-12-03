@@ -194,7 +194,9 @@ export function LineConsentAuth({
       <div className="line-consent__agree">
         <input
           type="checkbox"
-          className="line-consent__cb"
+          /* ペルソナ第15周(追加): 灰色のボタンを押したとき（案内文が赤太字になる状態）だけ、同意の四角にも赤い枠を付けて
+             「どこを押せばよいか」を目に入れる。チェックを入れると needAttention が false になり枠は消える */
+          className={`line-consent__cb${needAttention && !agreed ? " is-alert" : ""}`}
           id={checkboxId}
           ref={checkboxRef}
           checked={agreed}
@@ -211,6 +213,13 @@ export function LineConsentAuth({
           <span className="req">必須</span>
         </label>
       </div>
+      {/* ペルソナ第10周(4)③: 同意の補足（押せない理由）は、ボタンの下ではなくチェックボックスの直下に置く。
+          未同意のときだけ出る（同意すると消える）。 */}
+      {hint ? (
+        <p id={hintId} className={`line-consent__hint${needAttention ? " is-alert" : ""}`}>
+          {hint}
+        </p>
+      ) : null}
       <button
         type="button"
         className="btn-line-auth"
@@ -240,11 +249,6 @@ export function LineConsentAuth({
       </button>
       {/* QA M1: role="alert" を後から付けても読み上げない読み上げソフトがあるため、live 領域は常に置き、
           未同意で押されたときだけ中身（key で差し替え）を入れて通知させる。見える理由の文は従来どおり出す。 */}
-      {hint ? (
-        <p id={hintId} className={`line-consent__hint${needAttention ? " is-alert" : ""}`}>
-          {hint}
-        </p>
-      ) : null}
       <span className="sr-only" aria-live="assertive">
         {needAttention && hint ? <span key={attentionCount}>{hint}</span> : null}
       </span>
@@ -252,34 +256,17 @@ export function LineConsentAuth({
   );
 }
 
-/** 信頼行（暗号化通信 / プライバシー / 無料）。認証4画面で共用する。
- *  N-15（2周目監査・低）: 「SSL暗号化通信」は実態（TLS）と合わないため「TLS（HTTPS）による暗号化通信」にした。
- *  QA M1 是正: 3項目めは「無料ログイン」だったが、無料なのはログインではなく登録・利用そのもの
- *  （BRIEF §2.5）。/login・/signup にあった同内容のローカル複製はこの共通部品に統合した。 */
+/** 信頼行（暗号化通信 / 無料）。認証4画面で共用する。
+ *  N-15（2周目監査・低）: 「SSL暗号化通信」は実態（TLS）と合わないため TLS 前提の表現にしている。
+ *  QA M1 是正: 無料なのはログインではなく登録・利用そのもの（BRIEF §2.5）。
+ *  ペルソナ第7周: 盾・鍵・丸チェックの汎用アイコンを撤去し文字だけにした（AD「AI が作ったような安心表示」）。
+ *  「TLS（HTTPS）」は高齢のペルソナに意味が通じず安心材料にならなかったため平易な言い方にした（中身は同じ）。
+ *  「プライバシー保護」は何を守るのかが無く根拠の書けない標語なので外した（扱いはプライバシーポリシーが正本）。 */
 export function TrustRow() {
   return (
-    <div className="trust-row">
-      <div className="trust-item">
-        <svg viewBox="0 0 24 24">
-          <path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.35C17.25 22.15 21 17.25 21 12V7L12 2z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        TLS（HTTPS）による暗号化通信
-      </div>
-      <div className="trust-item">
-        <svg viewBox="0 0 24 24">
-          <rect x="5" y="11" width="14" height="10" rx="2" />
-          <path d="M8 11V7a4 4 0 018 0v4" />
-        </svg>
-        プライバシー保護
-      </div>
-      <div className="trust-item">
-        <svg viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        登録・利用は無料
-      </div>
-    </div>
+    <ul className="trust-row">
+      <li className="trust-item">入力した内容は暗号化して送られます</li>
+      <li className="trust-item">登録・利用は無料です</li>
+    </ul>
   );
 }

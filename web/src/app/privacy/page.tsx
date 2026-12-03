@@ -18,34 +18,38 @@ export const metadata: Metadata = publicPageMetadata({
  *  ラウンド5 指摘（16・モバイル）: 9 行が同じ箱の連続で、口座情報の箱が
  *  先に目に入るため「これも出さないと使えないのか」と読めていた。行の性質（必須／任意／
  *  自動）を tag として持たせ、カード見出しの右に出す（文言は「収集方法」列と矛盾させない）。
- *  req: 必須（その操作をするなら避けられない）／false: 任意・自動記録。 */
-const COLLECTED: { type: string; how: string; detail: string; tag: string; req: boolean }[] = [
-  { type: "アカウント情報", how: "会員登録時", detail: "メールアドレス、パスワード、氏名（任意）、LINE連携時はLINEユーザーID", tag: "登録時に必須", req: true },
+ *  req: 必須（その操作をするなら避けられない）／false: 任意・自動記録。
+ *  ペルソナ第10周: ラベル（tag）は「必須」「任意」の2種類だけにした（旧「業者登録時に一部必須」「取引の記録」「自動取得」は第1列で隣の列に重なり文字を隠した）。
+ *  取得方法（取引の過程で記録／自動取得）は第2列（how）の文へ移し、入力の無い行は tag なし（null）。 */
+const COLLECTED: { type: string; how: string; detail: string; tag: "必須" | "任意" | null; req: boolean }[] = [
+  { type: "アカウント情報", how: "会員登録時", detail: "メールアドレス、パスワード、氏名（任意）、LINE連携時はLINEユーザーID", tag: "必須", req: true },
   // H-7 / L-4: マイページのプロフィール画面（mypage/profile）の必須・任意の表示と一致させる。
   // 必須は姓・名だけ。住所欄は「住所を登録するときは入力」（UserProfileUpdateRequest と住所更新は別）。
   // お住まいのエリア（residence_area）は任意で、住所を保存すると都道府県から自動で決まる。
-  { type: "プロフィール情報", how: "マイページでの入力（保存する場合は氏名が必須）", detail: "必須：氏名（姓・名）／住所を登録する場合：郵便番号・都道府県・市区町村・番地（建物名・部屋番号は任意）／任意：フリガナ、電話番号、生年月日、職業、お住まいのエリア（住所を保存すると都道府県から自動で設定されます）", tag: "保存時に一部必須", req: false },
+  { type: "プロフィール情報", how: "マイページでの入力（保存する場合は氏名が必須）", detail: "必須：氏名（姓・名）／住所を登録する場合：郵便番号・都道府県・市区町村・番地（建物名・部屋番号は任意）／任意：フリガナ、電話番号、生年月日、職業、お住まいのエリア（住所を保存すると都道府県から自動で設定されます）", tag: "任意", req: false },
   // M-6: 依頼者の口座を業者・運営の画面へ返す API は無い（backend users.py の本人用エンドポイントだけ）。
   { type: "振込口座情報（ユーザー）", how: "マイページでの任意入力", detail: "銀行名・支店名・預金種別・口座番号・口座名義（暗号化して保存し、ご本人のみが内容を確認できます）。口座は、ご本人が業者へお伝えすると決めた場合に限り、ご本人からその相手の業者へお伝えいただくものです。運営が自動で業者へ開示することはありません", tag: "任意", req: false },
-  { type: "出品情報", how: "出品登録時", detail: "品物の写真（AIが写真から品目・要約を生成。第5条）、利用目的、住所（都道府県・市区町村・番地等）、住居情報（住居種別・間取り・階数・エレベーターの有無）", tag: "出品時に必須", req: true },
+  { type: "出品情報", how: "出品登録時", detail: "品物の写真（AIが写真から品目・要約を生成。第5条）、利用目的、住所（都道府県・市区町村・番地等）、住居情報（住居種別・間取り・階数・エレベーターの有無）", tag: "必須", req: true },
   // H-7 / L-4: 業者申込フォーム（/business・OperatorApplicationCreateRequest）の必須・任意の表示に合わせる。
   // 口座の用途は実装上「申込内容の確認」だけ（精算・返金の処理は実装に無い）ため、第3条にも精算とは書かない。
-  { type: "業者申込情報", how: "業者登録のお申し込み時", detail: "必須：会社名・屋号、代表者名、所在地（法人は本店、個人事業主は事業所）、担当者名、メールアドレス、電話番号、事業形態、主な対応エリア、古物商許可番号、振込先口座（暗号化して保存）／任意：取扱カテゴリ、インボイス制度登録番号、ご質問・備考", tag: "申込時に一部必須", req: true },
+  { type: "業者申込情報", how: "業者登録のお申し込み時（項目により必須／任意）", detail: "必須：会社名・屋号、代表者名、所在地（法人は本店、個人事業主は事業所）、担当者名、メールアドレス、電話番号、事業形態、主な対応エリア、古物商許可番号、振込先口座（暗号化して保存）／任意：取扱カテゴリ、インボイス制度登録番号、ご質問・備考", tag: "必須", req: true },
   // 業者アカウント（OperatorSignupRequest）・許可証画像（backend operator_license.py）・
   // 業者プロフィール（OperatorProfile。退会時に operator_pii_erasure.py が消す項目と同じ）。
-  { type: "業者アカウント情報", how: "業者アカウントの作成・審査・プロフィールの入力時", detail: "必須：会社名・屋号、メールアドレス、パスワード、古物商許可番号、古物商許可証の画像（審査のため）／任意：招待コード、業者プロフィール（対応エリア・取扱カテゴリ・得意カテゴリ・スタッフ数・営業時間・紹介文）、LINE連携時はLINEユーザーID", tag: "業者登録時に一部必須", req: true },
-  { type: "取引情報", how: "取引の過程で", detail: "入札額・入札メッセージ、成約額、訪問日時、チャットの内容、評価・レビュー", tag: "取引の記録", req: false },
-  { type: "お問い合わせ情報", how: "お問い合わせフォーム送信時", detail: "お名前、メールアドレス、お問い合わせ種別、お問い合わせ内容（回答のためにのみ利用します）", tag: "送信時に必須", req: true },
-  { type: "アクセス情報", how: "自動取得", detail: "IPアドレス、ブラウザ情報、Cookie、閲覧ページ・時間", tag: "自動取得", req: false },
+  { type: "業者アカウント情報", how: "業者アカウントの作成・審査・プロフィールの入力時（項目により必須／任意）", detail: "必須：会社名・屋号、メールアドレス、パスワード、古物商許可番号、古物商許可証の画像（審査のため）／任意：招待コード、業者プロフィール（対応エリア・取扱カテゴリ・得意カテゴリ・スタッフ数・営業時間・紹介文）、LINE連携時はLINEユーザーID", tag: "必須", req: true },
+  { type: "取引情報", how: "取引の過程で記録", detail: "入札額・入札メッセージ、成約額、訪問日時、チャットの内容、評価・レビュー", tag: null, req: false },
+  { type: "お問い合わせ情報", how: "お問い合わせフォーム送信時", detail: "お名前、メールアドレス、お問い合わせ種別、お問い合わせ内容（回答のためにのみ利用します）", tag: "必須", req: true },
+  { type: "アクセス情報", how: "自動取得（入力は不要）", detail: "IPアドレス、ブラウザ情報、Cookie、閲覧ページ・時間", tag: null, req: false },
 ];
 
 /** 本文の目次（ラウンド5 指摘 12）。h2 の id（page.tsx の `pp-N`）と 1:1 で対応させる。 */
-const TOC: { id: string; label: string }[] = [
+/* ペルソナ第15周（田中⑤）: 目次の2列で「外部サービスの利用と外国に／ある事業者」と語の途中で折れたため、
+   phrases に文節の切れ目を持たせ、各文節を折り返し禁止（.nw）にして、折れるなら文節の間だけにする。見出し（h2）の文言は変えない。 */
+const TOC: { id: string; label: string; phrases?: string[] }[] = [
   { id: "pp-1", label: "第1条　基本方針" },
   { id: "pp-2", label: "第2条　収集する情報" },
   { id: "pp-3", label: "第3条　利用目的" },
   { id: "pp-4", label: "第4条　第三者への提供" },
-  { id: "pp-5", label: "第5条　外部サービスの利用と外国にある事業者" },
+  { id: "pp-5", label: "第5条　外部サービスの利用と外国にある事業者", phrases: ["第5条　", "外部サービスの利用と", "外国にある事業者"] },
   { id: "pp-6", label: "第6条　安全管理措置" },
   { id: "pp-7", label: "第7条　Cookieの利用" },
   { id: "pp-8", label: "第8条　個人情報の開示・訂正・削除" },
@@ -55,6 +59,7 @@ const TOC: { id: string; label: string }[] = [
 
 /**
  * 第5条「外部サービスの利用」の表データ（C-3）。
+ * ペルソナ第11周: Render の所在国表記を「米国。サーバーも米国」に直した（表示は「事業者名（所在国）」なので、国の欄に括弧を入れると二重括弧になる。事実は不変）。
  *
  * 実装で実際に呼んでいる外部サービスだけを載せる（2026-10-06 時点の grep 結果）:
  * - Google Gemini: backend/app/services/vision.py・summary.py（写真は Exif 等のメタデータを除いてから送る）
@@ -79,7 +84,7 @@ const TOC: { id: string; label: string }[] = [
  */
 const PROCESSORS: { purpose: string; vendor: string; country: string; data: string }[] = [
   { purpose: "AIによる写真の解析（品目・要約の生成）", vendor: "Google LLC（Gemini API）", country: "米国", data: "品物の写真（位置情報などは除去済み）" },
-  { purpose: "サーバー・データベースの運用", vendor: "Render Services, Inc.", country: "米国（サーバーの所在地も米国）", data: "本ポリシー第2条の情報全般（保存・処理のため）" },
+  { purpose: "サーバー・データベースの運用", vendor: "Render Services, Inc.", country: "米国。サーバーも米国", data: "本ポリシー第2条の情報全般（保存・処理のため）" },
   { purpose: "ウェブサイトの配信", vendor: "Vercel Inc.", country: "米国", data: "アクセス情報、ウェブサイト経由で送信される入力内容" },
   { purpose: "品物の写真の保存（クラウドストレージを利用する場合）", vendor: "Cloudflare, Inc.（R2）", country: "米国", data: "品物の写真（許可証の画像はここには保存せず、データベースに保存します）" },
   { purpose: "メールの送信", vendor: "Sendinblue SAS（Brevo）", country: "フランス", data: "送信先のメールアドレス、メールの本文（お知らせの内容）" },
@@ -103,8 +108,13 @@ export default function PrivacyPage() {
           <span className="legal-head__en">PRIVACY</span>
           <h1>プライバシーポリシー</h1>
           <p className="legal-head__meta">
-            制定・施行：2026年4月1日　最終改定：2026年11月18日
+            <span className="nw-date">制定・施行：2026年4月1日</span>　<span className="nw-date">最終改定：2026年11月18日</span>
           </p>
+          {/* ペルソナ第14周（田中③）: 第5条の注記・表にだけ置いていた「弁護士の確認前」を、読み始める前に1行で伝える。
+              第5条の注記箱と「弁護士の確認前の暫定表記」の文言は、法務判断のため削らず残している。 */}
+          {/* ペルソナ第15周（田中③）: 暫定の中身を括弧で示した。第5条の注記箱の内容と一致させている
+              （1つ目の注記＝AIによる写真の解析の扱いと同意の取り方、2つ目＝外国にある事業者への提供の扱い）。 */}
+          <p className="legal-head__pending">現在、<a href="#pp-5">第5条</a>の一部（AIによる写真の解析、外国にある事業者への提供の扱い）は弁護士の確認前の記載です。</p>
         </div>
       </section>
 
@@ -121,7 +131,15 @@ export default function PrivacyPage() {
           <ol className="pp-toc__list">
             {TOC.map((t) => (
               <li key={t.id}>
-                <a href={`#${t.id}`}>{t.label}</a>
+                <a href={`#${t.id}`}>
+                  {t.phrases
+                    ? t.phrases.map((ph, i) => (
+                        <span className="nw" key={i}>
+                          {ph}
+                        </span>
+                      ))
+                    : t.label}
+                </a>
               </li>
             ))}
           </ol>
@@ -158,7 +176,7 @@ export default function PrivacyPage() {
               <tr role="row" key={row.type}>
                 <td role="cell" data-label="情報の種類" className="collect-type">
                   {row.type}
-                  <span className={`pp-tag${row.req ? " pp-tag--req" : ""}`}>{row.tag}</span>
+                  {row.tag ? <span className={`pp-tag${row.req ? " pp-tag--req" : ""}`}>{row.tag}</span> : null}
                 </td>
                 <td role="cell" data-label="収集方法">{row.how}</td>
                 <td role="cell" data-label="具体的な内容">{row.detail}</td>
@@ -215,7 +233,7 @@ export default function PrivacyPage() {
         <p>
           運営者は、サービスの提供に必要な範囲で、以下の外部サービスを利用しています。これらの事業者には、それぞれの目的に必要な情報だけを送ります。
         </p>
-        <table role="table" className="collect-table">
+        <table role="table" className="collect-table pp-processors">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">利用目的</th>
@@ -239,13 +257,17 @@ export default function PrivacyPage() {
         </table>
         {/* H-1 / M-7: Gemini は無料枠を前提にしている（backend/app/config.py）。区分（委託か第三者提供か）・
             同意の取り方・外国にある第三者への提供の根拠は断定せず、暫定表記である旨を残す。 */}
+        {/* ペルソナ第12周: 淡い地の注記箱2つが続いて見えたため、1つの箱・2段落にまとめた（文言は変えていない。
+            「暫定表記」は法務判断のため据え置き）。 */}
         <div className="note">
-          <strong>AIによる写真の解析について：</strong>
-          Google LLC（米国）の Gemini API に、品物の写真（位置情報などは除去済み）を送信します。この送信を個人情報の取り扱いの委託と第三者への提供のどちらとして扱うか、および同意の取り方は、弁護士の確認前の暫定表記です。
-        </div>
-        <div className="note">
-          <strong>外国にある事業者について：</strong>
-          上記のうち、日本以外の国にある事業者へは、個人情報が外国で保存・処理されます。提供先の国における個人情報の保護に関する制度や、提供先が講じている個人情報の保護のための措置についてお知りになりたい場合は、お問い合わせページからご連絡ください。本条の記載（外国にある事業者への提供の扱いを含みます）は、弁護士の確認前の暫定表記です。
+          <p>
+            <strong>AIによる写真の解析について：</strong>
+            Google LLC（米国）の Gemini API に、品物の写真（位置情報などは除去済み）を送信します。この送信を個人情報の取り扱いの委託と第三者への提供のどちらとして扱うか、および同意の取り方は、弁護士の確認前の暫定表記です。
+          </p>
+          <p>
+            <strong>外国にある事業者について：</strong>
+            上記のうち、日本以外の国にある事業者へは、個人情報が外国で保存・処理されます。提供先の国における個人情報の保護に関する制度や、提供先が講じている個人情報の保護のための措置についてお知りになりたい場合は、お問い合わせページからご連絡ください。本条の記載（外国にある事業者への提供の扱いを含みます）は、弁護士の確認前の暫定表記です。
+          </p>
         </div>
 
         <RevealLines as="h2" id="pp-6" lines={["第6条　安全管理措置"]} />

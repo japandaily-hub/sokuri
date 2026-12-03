@@ -15,7 +15,7 @@
 .legal-head {
   padding: clamp(26px, 4vw, 44px) 0 0;
 }
-.legal-head__inner { max-width: 760px; margin: 0 auto; padding-inline: 24px; }
+.legal-head__inner { max-width: var(--maxw-text); margin: 0 auto; padding-inline: 24px; }
 .legal-head__inner::after {
   content: "";
   display: block;
@@ -32,14 +32,14 @@
   font-size: clamp(24px, 3.5vw, 36px); margin-top: 12px;
 }
 .legal-head__meta {
-  font-family: var(--ui); font-size: 15px; color: var(--body-soft);
+  font-family: var(--ui); font-size: 15px; color: var(--ink);
   letter-spacing: .02em; margin-top: 12px; line-height: 1.8;
 }
 /* 業者利用規約への相互リンク（ラウンド4 指摘）。見出しブロックの罫（__inner::after）の
    内側に置き、日付メタと同じ小さな字面で 1 行だけ足す。囲みは持たせない（法務3ページの
    「罫と余白だけで区切る」構えを崩さないため）。 */
 .legal-head__cross {
-  font-size: 15px; color: var(--body); margin-top: 10px; line-height: 1.8;
+  font-size: 15px; color: var(--ink); margin-top: 10px; line-height: 1.8;
 }
 .legal-head__cross a {
   font-weight: 600; color: var(--blue);
@@ -49,7 +49,7 @@
 
 /* 要点3つ（本文の要約。根拠となる条を併記する） */
 .terms-points { padding: clamp(28px, 4vw, 44px) 0 clamp(28px, 4vw, 44px); }
-.terms-points__inner { max-width: 760px; margin: 0 auto; padding-inline: 24px; }
+.terms-points__inner { max-width: var(--maxw-text); margin: 0 auto; padding-inline: 24px; }
 .doc-section-title {
   font-family: var(--head); font-weight: 700; font-size: 17px; color: var(--ink);
   padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
@@ -60,9 +60,10 @@
   align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--line-soft);
 }
 .terms-points__no {
-  font-family: var(--num); font-size: 18px; color: var(--primary); letter-spacing: .04em;
+  /* ペルソナ第15周（AD②）: business の番号（.vc-flow-n・.biz-regstep-n）と同じ書き方に。--num・weight 400・--primary・20px・字間なし */
+  font-family: var(--num); font-weight: 400; font-size: 20px; line-height: 1.4; color: var(--primary); letter-spacing: 0;
 }
-.terms-points__body { font-size: 15px; color: var(--body); line-height: 1.9; }
+.terms-points__body { font-size: 15px; color: var(--ink); line-height: 1.9; }
 .terms-points__body strong { display: block; color: var(--ink); font-weight: 600; }
 /* 根拠の条。ラウンド5 指摘（12）で本文に id が入り、ここが該当条へのリンクになった
    （span のままの灰色だと押せると分からない）。字面の大きさは据え置き。 */
@@ -73,7 +74,7 @@
   text-decoration: underline; text-underline-offset: 2px;
 }
 .terms-points__note {
-  font-size: 15px; color: var(--body-soft); line-height: 1.85; margin-top: 16px;
+  font-size: 15px; color: var(--ink); line-height: 1.85; margin-top: 16px;
 }
 .terms-points__note a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 
@@ -91,16 +92,20 @@
 .legal-pane.active { display: block; }
 
 .legal-body {
-  max-width: 760px; margin: 0 auto;
+  max-width: var(--maxw-text); margin: 0 auto;
   padding: clamp(40px, 5vw, 64px) 24px clamp(64px, 8vw, 108px);
 }
+/* ペルソナ第11周: 条文の見出しの型を /privacy・/legal と1種類にそろえた（22px・上 1px 罫・下罫なし。旧: 17px＋下罫 2px） */
 .legal-body h2 {
-  font-size: 17px; color: var(--navy); margin: 36px 0 12px;
-  padding-bottom: 10px; border-bottom: 2px solid var(--line);
+  font-family: var(--head); font-weight: 700;
+  font-size: 22px; color: var(--navy);
+  margin: clamp(40px, 5vw, 56px) 0 16px;
+  padding-top: clamp(28px, 3.5vw, 36px); padding-bottom: 0;
+  border-top: 1px solid var(--line); border-bottom: 0;
 }
 /* ラウンド5 指摘（12）で各ペインの先頭に目次（.terms-toc）が入ったため、条見出しは
    もう :first-child ではない。上マージンを消す対象は「最初の h2」なので :first-of-type にする。 */
-.legal-body h2:first-of-type { margin-top: 0; }
+.legal-body h2:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
 /* 目次・要点ブロックからのページ内移動で、条見出しが sticky のタブ列（top:76px・高さ約 49px）に
    隠れないようにする。共通ヘッダー 76px ＋ タブ列 49px ＋ ひと呼吸 11px。
    /privacy 側は sticky を持たないので privacy.css が 96px で上書きする（特異度で勝つ）。 */
@@ -125,9 +130,14 @@
 .terms-toc__list li { font-size: 15px; line-height: 1.7; margin: 0; }
 .terms-toc__list a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 .legal-body h3 { font-size: 15px; color: var(--ink); margin: 20px 0 8px; }
-.legal-body p { font-size: 15px; color: var(--body); line-height: 1.9; margin-bottom: 12px; }
+/* ペルソナ第12周: 本文を /business と同じ 16px・400・--body に（旧 15px・太さ指定なしで細く薄く見えた。1行は約45字） */
+.legal-body p { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.9; margin-bottom: 12px; text-wrap: pretty; }
 .legal-body ul, .legal-body ol { padding-left: 20px; margin-bottom: 14px; }
-.legal-body li { font-size: 15px; color: var(--body); line-height: 1.85; margin-bottom: 5px; }
+/* ペルソナ第11周: 印のない箇条書き（class なしの ul）に「・」を付け、1em のぶら下げインデントにした。/privacy も同じ規則 */
+.legal-body ul:not([class]) { list-style: none; padding-left: 0; }
+.legal-body ul:not([class]) > li { position: relative; padding-left: 1em; }
+.legal-body ul:not([class]) > li::before { content: "・"; position: absolute; left: 0; }
+.legal-body li { font-size: 16px; font-weight: 400; color: var(--ink); line-height: 1.85; margin-bottom: 5px; }
 /* 本文の補足注記。r3 レビュー: --warm/--gold は状態色であり、本文の補足に使うと
    青・濃紺で統一した面に暖色が1点だけ混じる（/legal 冒頭の補足は淡青＋青罫）。
    法務3ページで注記の地と罫を1種（淡青＋青の左罫）に揃える。
@@ -135,16 +145,16 @@
      状態色の本来の用法なのでそのまま。 */
 .legal-body .note {
   background: var(--pale-2); border-left: 3px solid var(--blue); padding: 14px 18px;
-  border-radius: 0; font-size: 15px; color: var(--body); margin: 20px 0; line-height: 1.8;
+  border-radius: 0; font-size: 16px; font-weight: 400; color: var(--ink); margin: 20px 0; line-height: 1.8;
 }
 .legal-body .important {
   background: var(--danger-bg-soft); border-left: 3px solid var(--danger); padding: 14px 18px;
-  border-radius: 0; font-size: 15px; color: var(--body); margin: 20px 0; line-height: 1.8;
+  border-radius: 0; font-size: 16px; font-weight: 400; color: var(--ink); margin: 20px 0; line-height: 1.8;
 }
 
 /* sticky。祖先（.site-frame / main / .legal-head / .terms-points）に overflow を書かない */
 .tab-wrap { background: var(--white); border-bottom: 1px solid var(--line); position: sticky; top: 76px; z-index: 40; }
-.tab-inner { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+.tab-inner { max-width: var(--maxw-text); margin: 0 auto; padding: 0 24px; }
 
 .back-link {
   display: inline-flex; align-items: center; gap: 6px;
@@ -161,7 +171,10 @@
 .legal-foot .back-link { margin-bottom: 0; }
 
 @media (max-width: 560px) {
-  .legal-head__inner, .terms-points__inner { padding-inline: 18px; }
+  /* サイト共通のスマホ余白 18px に、本文・タブ列も合わせた（旧: 見出しだけ 18px・本文は 24px） */
+  .legal-head__inner, .terms-points__inner, .tab-inner { padding-inline: 18px; }
+  .legal-body { padding-inline: 18px; }
+  .legal-body h2 { font-size: 20px; } /* /privacy・/legal と同じ（560px 以下は 20px） */
   .terms-points__list li { grid-template-columns: 34px minmax(0, 1fr); }
   .legal-tab { padding: 13px 16px; font-size: 15px; }
   /* 390px では 2 列だと「第5条　個人情報の開示タイミング」が 3 行に折れる */
@@ -179,3 +192,9 @@
     min-height: 44px;
   }
 }
+
+/* ペルソナ第13周: 日付「2026年11月18日」が「2026年11月／18日」と途中で折れたため、制定日・改定日をそれぞれ折り返し禁止にする（2つの日付の間の全角空白では折れる） */
+.nw-date { white-space: nowrap; }
+
+/* ペルソナ第14周: 目次見出しを 700 に（.legal-body p の 400 に負けて細字になっていた。privacy・legal と同じ） */
+.legal-body .terms-toc__label { font-weight: 700; }

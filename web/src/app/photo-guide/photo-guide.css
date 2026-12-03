@@ -4,181 +4,184 @@
    .media-split/.deep-band/.sp-bleed 等）は katazuke.css / katazuke-pages.css
    に存在するため再定義しない。
    モバイル閾値は共有部品と同じ 859px に揃える。
+
+   ペルソナ第7周（71歳の読み手）: 補足文は 16px 以上・本文色（--body）に統一。
+   黒い角タイル（.guide-section-num / .point-ic）と汎用アイコン・✧ を撤去し、文字と罫線で組む。
    ============================================================ */
 
-/* ---------- ヒーロー（.kdz-lead ＋ .kdz-photo--strip・katazuke.css） ---------- */
-.pg-hero h1 { margin-top: 16px; }
-.pg-hero p { max-width: 34em; }
-/* 手順の中の写真（列幅の半分・4:3）。色調と角丸は共通の .kdz-photo */
-.shoot-step-photo { max-width: 50%; margin-top: 14px; }
-@media (max-width: 600px) { .shoot-step-photo { max-width: 80%; } }
+/* 画面には出さず読み上げにだけ渡す（表の caption・見出しセルの文言） */
+.pg-vh {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
-/* ---------- ヒーローの CTA 行（帯の外・直下の白面） ----------
-   R4 A.4「LINE CTA を写真帯／濃紺帯の上に置かない」。帯の上では主色ブルーの面が
-   ベイル済みの地と同系になって図地が立たず、左端の LINE 緑タイルだけが暗い面に浮いていた。
-   下罫は引かない（直下 .merit-bar の border-top が区切りを持つ・ヘアラインの二重引きを避ける）。
+/* ---------- ヒーロー（.kdz-lead ・katazuke.css） ---------- */
+/* ペルソナ第10周: 目印（.eyebrow）はグリッドの外に出し、h1 の上余白は目印の下余白に移した。
+   これで PC の右の写真の上端が h1 の上端にそろう（align-self:start）。 */
+/* ペルソナ第11周: display:block にすると共通 .eyebrow の線（::before）が文字の上に浮いて見えた。
+   共通と同じ横並び（線＋文字）を保つため flex にする。 */
+.pg-hero__eyebrow { display: flex; margin-bottom: 16px; }
+.pg-hero h1 { margin-top: 0; }
+.pg-hero p { max-width: 34em; font-size: 16px; }
+.pg-hero .nw { white-space: nowrap; }
+/* ペルソナ第8周: ヒーロー右列に既存の写真（pg-tip-light・4:3 に切る）。860px 以上は文字:写真 = 58:42 の2列、
+   それ未満は文字の下に 100% 幅で積む（=「まずはこの3つだけ」の直前）。注記は 16px・本文色。 */
+/* ペルソナ第9周: 「まずはこの3つだけ」をこのグリッドの左列（文の下）へ入れた。PC は左に文＋3点、右に写真（2行ぶん）。
+   スマホは 文 → 3点 → 写真 の順に縦積み（写真が1画面目の約6割を占めて3点が画面外だったため）。 */
+.pg-hero__grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+.pg-hero__photo { max-width: 100%; margin-top: 16px; }
+.pg-hero__photo figcaption { font-size: 16px; color: var(--body); }
+@media (min-width: 860px) {
+  .pg-hero__grid {
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    column-gap: clamp(32px, 5vw, 72px);
+    align-items: start;
+  }
+  .pg-hero__text,
+  .pg-three { grid-column: 1; }
+  .pg-hero__photo { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; align-self: start; }
+}
+/* 手順の中の写真（列幅の半分・4:3）。色調と角丸は共通の .kdz-photo
+   ペルソナ第7周: スマホは右が空くので 100% 幅（500px 以下を 600px 以下に広げて切り替える） */
+.shoot-step-photo { max-width: 50%; margin-top: 14px; }
+@media (max-width: 600px) { .shoot-step-photo { max-width: 100%; } }
+
+/* ---------- まずはこの3つだけ（ペルソナ第7周）----------
+   ヒーロー直下。地は生成りのまま（白に切り替えない）。要点は大きな字、補足は 16px。
+   節番号・手順番号と混ざらないよう数字は使わず、上罫 2px ＋ 行間のヘアラインだけで組む。 */
+.pg-three { padding: clamp(20px, 3vw, 32px) 0 0; }
+/* ペルソナ第8周: 見出し（h2）を節の h2 と同じ大きさにし、3項目は h3 相当（20px 前後）に下げて階層をつける */
+.pg-three__title {
+  font-family: var(--head);
+  font-size: clamp(22px, 2.8vw, 28px);
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+.pg-three__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+.pg-three__list li {
+  display: grid;
+  gap: 4px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pg-three__list strong {
+  font-family: var(--head);
+  font-size: clamp(19px, 2vw, 21px);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: auto-phrase; /* 短い見出しだけ（文節で折る） */
+}
+.pg-three__list span { font-size: 16px; line-height: 1.8; color: var(--ink); }
+/* ペルソナ第9周: 3点がヒーローの左列（約 600px）に入ったため、PC でも見出しの下に補足を積む（2列組みはやめた）。 */
+
+/* ---------- ヒーローの CTA 行（帯の外） ----------
+   R4 A.4「LINE CTA を写真帯／濃紺帯の上に置かない」。
+   ペルソナ第7周: 白地（background:var(--white)）を外して生成り単色にした。リード文の直下で
+   白地に切り替わり、面が割れて見えていた。区切りは余白だけで持つ。
    2ボタンの天地は align-items:stretch でそろえる（.btn.btn-line は min-height 60/54px、
    .btn-ghost は padding で高さが決まるため、そろえないと数 px の段差が出る）。 */
-.pg-hero-actions { background: var(--white); padding: clamp(22px, 3vw, 32px) 0; }
+.pg-hero-actions { background: transparent; padding: clamp(22px, 3vw, 32px) 0 0; }
 .pg-hero-actions .hero-cta { margin-top: 0; align-items: stretch; }
+/* 共通 .section の上余白（72〜128px）は、直前が CTA 行のときは 1 段に詰める */
+.pg-hero-actions + .section { padding-top: clamp(44px, 6vw, 72px); }
 
-/* ---------- 帯の直下：4チェック行（白地・上下ヘアライン） ---------- */
-.merit-bar {
-  background: var(--white);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  padding: 18px 0;
-}
-.merit-bar-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(18px, 4vw, 56px);
-  flex-wrap: wrap;
-}
-.merit-chip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.merit-chip .ic { width: 20px; height: 20px; color: var(--primary); stroke-width: 2; flex-shrink: 0; }
-
-/* ---------- ガイドセクション ---------- */
+/* ---------- ガイドセクション ----------
+   ペルソナ第7周: 黒いタイルの節番号（.guide-section-num）を廃止。番号は手順 01〜06 にだけ使う。
+   節は見出し＋小見出し（リード）だけで、左端は container にそろえる。 */
 .guide-section { margin-bottom: clamp(56px, 8vw, 88px); }
 .guide-section:last-child { margin-bottom: 0; }
-/* 番号バッジは「見出し行の中だけ」でオフセットする。flex で h2 とリードをまとめて内側へ送ると、
-   1つの節の中に左端が2本（見出し・リードの 60px と、直下の画像・チップの 0px）できて
-   視線の起点が定まらない（ラウンド3 指摘）。中間の無名 div を display:contents で畳み、
-   バッジ・見出し・リードを親グリッドに直接並べて、リード以降を container 左端にそろえる。 */
-.guide-section-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  column-gap: 16px;
-  row-gap: 10px;
-  margin-bottom: 28px;
-}
-.guide-section-head > div:not(.guide-section-num) { display: contents; }
-.guide-section-num {
-  width: 44px; height: 44px;
-  border-radius: var(--radius-s);
-  background: var(--ink);
-  border: 1px solid var(--ink);
-  color: var(--white);
-  font-family: var(--num);
-  font-size: 18px;
-  font-weight: 400;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-/* 見出しはバッジ（44px 角）に対して光学中心にそろえる。行間は親の row-gap が持つ */
-.guide-section-head h2 { font-size: clamp(18px, 2.5vw, 24px); color: var(--ink); margin-bottom: 0; align-self: center; }
-/* リードは 2行目に落として左端を container にそろえる。段の全幅だと1行が長すぎるので
-   手順リストの本文（.shoot-step-body p）と同じ 46em で折る */
-.guide-section-head p { grid-column: 1 / -1; max-width: 46em; font-size: 15px; color: var(--body-soft); line-height: 1.7; }
+.guide-section-head { margin-bottom: 28px; }
+.guide-section-head h2 { font-size: clamp(22px, 2.8vw, 28px); color: var(--ink); margin-bottom: 0; line-height: 1.5; }
+/* 段の全幅だと1行が長すぎるので手順リストの本文（.shoot-step-body p）と同じ 46em で折る */
+.guide-section-head p { max-width: 46em; margin-top: 10px; font-size: 16px; color: var(--ink); line-height: 1.8; }
 
-/* 注記（買取額の決まり方・写り込み注意）。打消しは本文と同一視野に置く */
+/* 注記（買取額の決まり方・写り込み注意）。打消しは本文と同一視野に置く（16px・本文色） */
 .pg-note {
   margin-top: 16px;
   font-family: var(--ui);
-  font-size: 15px;
-  color: var(--body-soft);
+  font-size: 16px;
+  color: var(--body);
   line-height: 1.8;
 }
 
-/* ---------- 良い例 / 避けたい例（同サイズ 1:1・枠は両方 1px --line） ---------- */
-.compare-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: clamp(16px, 3vw, 28px);
+/* ---------- 良い例 / 避けたい例（文字の対比表） ----------
+   ペルソナ第7周: 避けたい例に写真が無く良い例と釣り合わなかったため、両方を文字の表にそろえた。
+   上罫 1px --ink ＋行間ヘアライン。見出しセルは良い例が --marker、避けたい例が --pale-2。 */
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border-top: 1px solid var(--ink);
 }
-.compare-card { min-width: 0; }
-/* 良い例・悪い例の写真は 4:3 に切り、幅を 8 割に絞って表示の高さを従来（1:1）の約 6 割にする */
-.compare-photo { aspect-ratio: 4/3; width: 80%; margin-inline: auto; }
-/* p4: 避けたい例は写真をやめ、良い例の写真と同じ 4:3・幅 8 割の枠に文字で並べる */
-.compare-avoid {
-  aspect-ratio: 4/3;
-  width: 80%;
-  margin-inline: auto;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: clamp(18px, 4vw, 44px);
-}
-.compare-avoid__head {
-  font-family: var(--head);
-  font-weight: 700;
-  font-size: clamp(16px, 1.8vw, 19px);
-  color: var(--ink);
-  margin: 0 0 clamp(10px, 1.6vw, 18px);
-}
-.compare-avoid ul { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(6px, 1vw, 12px); }
-.compare-avoid li {
-  position: relative;
-  padding-left: 22px;
-  font-size: clamp(15px, 1.4vw, 17px);
-  line-height: 1.6;
-  color: var(--body);
-}
-.compare-avoid li::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: .8em;
-  width: 9px;
-  height: 1px;
-  background: var(--body-soft);
-}
-/* 2枚のキャプションは行数が 1行／2行で割れるため、min-height で脚の高さを固定し
-   良い例・避けたい例の下端をそろえる（バッジ列は auto、文は残り幅） */
-.compare-label {
-  padding: 14px 0 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-}
-.compare-label-badge {
-  font-size: 15px;
-  font-weight: 600;
+.compare-table th,
+.compare-table td {
+  padding: 14px 16px;
+  text-align: left;
+  vertical-align: top;
   font-family: var(--ui);
-  padding: 4px 12px;
-  border-radius: var(--radius-s);
-  flex-shrink: 0;
-  color: var(--ink);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--body);
+  border-bottom: 1px solid var(--line);
 }
-.compare-label-badge.is-good { background: var(--marker); }
-.compare-label-badge.is-bad { background: var(--pale-2); border: 1px solid var(--line); }
-/* min-height はこの p 自身の 2行ぶん（line-height 1.8 × 2）。片方が1行でも脚がそろう */
-.compare-label p { font-size: 15px; color: var(--body); line-height: 1.8; min-height: 3.6em; }
+.compare-table thead th {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+/* ペルソナ第8周: 札「△ 避けたい例」が「避けたい／例」と2行に折れていたため、折り返しを禁止する */
+.compare-table thead th { white-space: nowrap; }
+.compare-table thead th span { margin-right: 6px; }
+.compare-table thead th.is-good { background: var(--marker); }
+.compare-table thead th.is-bad { background: var(--pale-2); }
+.compare-table tbody th { width: 18%; font-weight: 700; color: var(--ink); }
+
+@media (max-width: 560px) {
+  /* 390px で 3 列だと 1 列 6 字前後に折れるため、1 行ずつ「見る点 → 良い例 → 避けたい例」の縦積みにする */
+  .compare-table,
+  .compare-table tbody,
+  .compare-table tr { display: block; }
+  .compare-table thead { display: none; }
+  .compare-table tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .compare-table th,
+  .compare-table td { display: block; border: 0; padding: 0; }
+  .compare-table tbody th { width: auto; padding-bottom: 8px; font-size: 17px; }
+  .compare-table td {
+    display: grid;
+    /* ペルソナ第9周: 札（○ 良い例／△ 避けたい例）を行の上に出し、説明は全幅で折る
+       （札を左列に取ると説明が約 12 字幅になり「収まってい／る」と1字落ちしていた） */
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+    padding: 8px 0;
+  }
+  .compare-table td::before {
+    white-space: nowrap;
+    font-weight: 700;
+    color: var(--ink);
+    padding: 0 8px;
+    justify-self: start;
+  }
+  .compare-table td.is-good::before { content: "○ " attr(data-label); background: var(--marker); }
+  .compare-table td.is-bad::before { content: "△ " attr(data-label); background: var(--pale-2); border: 1px solid var(--line); }
+}
 
 /* ---------- 撮影の手順（番号＋文のリスト。画像なし） ---------- */
-.limit-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 24px;
-}
-.limit-chip {
-  font-family: var(--ui);
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--ink);
-  background: var(--white);
-  border: 1px solid var(--line);
-  padding: 6px 12px;
-}
+/* ペルソナ第9周: 枚数の上限は枠の札（.limit-chip。押せるボタンに見えた）をやめ、本文の注記1行にした */
+.pg-limit { margin: 0 0 20px; }
 .shoot-steps {
   list-style: none;
   border-top: 1px solid var(--line);
@@ -190,117 +193,88 @@
   padding: clamp(18px, 2.6vw, 26px) 0;
   border-bottom: 1px solid var(--line);
 }
+/* ペルソナ第7周: 番号は手順 01〜06 だけの記号。トップの .tp-step-n（top.css）と同じ藍の数字だけの見せ方。 */
 .shoot-step-num {
   font-family: var(--num);
-  font-size: 20px;
-  line-height: 1.4;
+  font-weight: 400;
+  font-size: 44px;
+  line-height: 1;
   color: var(--primary);
-  letter-spacing: .04em;
   flex-shrink: 0;
-  min-width: 2.4em;
+  min-width: 56px;
 }
-.shoot-step-body h4 { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 5px; }
-.shoot-step-body p { font-size: 15px; color: var(--body); line-height: 1.85; max-width: 46em; }
+.shoot-step-body h3 { font-size: 18px; font-weight: 700; line-height: 1.6; color: var(--ink); margin-bottom: 6px; }
+.shoot-step-body p { font-size: 16px; color: var(--ink); line-height: 1.85; max-width: 46em; }
+/* 例文・ひとことは ✧ をやめ、左の罫線だけで区切る（16px・本文色） */
 .shoot-step-body .tip {
-  margin-top: 10px;
+  display: block;
+  margin-top: 12px;
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.7;
-  color: var(--primary-d);
-  border-left: 2px solid var(--marker);
-  padding-left: 10px;
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 6px;
+  color: var(--body);
+  border-left: 3px solid var(--primary);
+  padding-left: 12px;
+  max-width: 46em;
 }
-.shoot-step-body .tip .ic { width: 14px; height: 14px; flex-shrink: 0; margin-top: 3px; }
 
-/* ---------- ポイント（zig-zag の .media-split ×3 ＋ ヘアラインリスト） ----------
+/* ---------- ポイント（zig-zag の .media-split ＋ ヘアラインリスト） ----------
    生成 AR は 1024x1024 のため表示 AR は 1:1 のまま（§1.5 表示AR＝生成AR）。
-   ラウンド2 で「本文の下に空白が残る」を画像側の縮小（36fr・枠幅 300px 上限）で受けたが、
-   ラウンド3 実測では画像列が列幅を使い切らず、枠 約270px に対して本文 約620px の非対称と、
-   画像と本文のあいだの使われない帯が残った（BRIEF §2.2 表 #4 は画像 48% を指定）。
-   縮めるのではなく列比を正典に戻し（44:56）、max-width を外して列を埋め、
-   行の高さを決めるのは画像なので本文は align-items:center で行の中心にそろえる。
-   組の間隔は画像が大きくなったぶん広げて、章のリズムを「大きい四角＋間」で作る。 */
+   写真は脇役（PC は 30:70）。左右交互はやめ、写真を左にそろえる。 */
 .tip-splits {
   display: flex;
   flex-direction: column;
   gap: clamp(28px, 4vw, 48px);
 }
-/* 第3周 PDCA（AD #2）: 良い例・悪い例の2枚に続けて大判の写真が3枚並び、案内ページとして写真が重かった。
-   補足の3組は写真を脇役に下げる（PC は 30:70、スマホは幅 56% の小さな正方形で本文の上）。 */
 .tip-split {
   --ms-img: 30fr;
   --ms-txt: 70fr;
   align-items: center;
   gap: clamp(24px, 3.5vw, 44px);
 }
-/* 第3周 PDCA（AD）: 左右交互だと文章と写真の間に約380pxの空きができ、組みがばらけた。
-   補足の3組は交互をやめ、写真を左 30% にそろえる（page.tsx 側で --rev を外した）。 */
 /* 2カラムのときだけ。859px 以下は .sp-bleed（負マージンで額の内側いっぱい）が幅を持つため触らない */
 @media (min-width: 860px) {
   .tip-photo > .img-frame { width: 100%; max-width: none; }
   .tip-splits { gap: clamp(48px, 6vw, 72px); }
 }
+/* ペルソナ第7周: スマホは写真が約 56% 幅で右が空いていたため 100% 幅にする */
 @media (max-width: 859px) {
-  .tip-photo > .img-frame.sp-bleed { width: 56%; margin-inline: 0; }
+  /* ペルソナ第10周: 全幅の正方形（約 350px 四方）が2枚続いて長かったため幅 70% に詰めたが、左寄せで右に約 100px の空白が出た。
+     ペルソナ第11周: 他の写真と同じ全幅にそろえ、高さは 4:3 に切って抑える（枠内で cover。上下の端だけが切れる）。 */
+  .tip-photo > .img-frame.sp-bleed { width: 100%; max-width: none; margin-inline: 0; aspect-ratio: 4 / 3; }
 }
+.tip-photo .kdz-photo-note { font-size: 16px; color: var(--body); }
 .tip-copy { min-width: 0; }
-.tip-copy h4 { font-family: var(--head); font-size: clamp(17px, 2.2vw, 21px); font-weight: 700; color: var(--ink); margin-bottom: 10px; }
-/* 本文は 26em（実測 377px）で折る。列の全幅（1440px で約 590px）に 2 行だけ流すと、
-   461px の正方形画像の隣で「幅は広いのに背が低い」塊になり、上下の空きが実際より大きく見えた
-   （ラウンド6 指摘 4/8）。文字の塊の縦横比を画像側に近づけるための折り返し幅
-   （実測: 1行の長さが 26em を超える 02 だけ 3 行になり 140px → 169px）。 */
-.tip-copy p { font-size: 15px; color: var(--body); line-height: 1.95; max-width: 560px; }
-/* 具体例の1行（ラウンド6 指摘 8）。書式は §2 手順の .shoot-step-body .tip と同一にして、
-   ページ内で「例示は青の縦罫の小さな行」という同じ記号で読ませる。
-   .tip-num（01/02/03）は廃止（指摘 11: 手順章と同じ番号書式で読み分けができない）。 */
+.tip-copy h3 { font-family: var(--head); font-size: clamp(18px, 2.2vw, 21px); font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+.tip-copy p { font-size: 16px; color: var(--ink); line-height: 1.95; max-width: 560px; }
+/* 具体例の1行。書式は §2 手順の .tip と同一（左の罫線＋16px・本文色。✧ は廃止） */
 .tip-copy .tip {
+  display: block;
   margin-top: 14px;
   font-family: var(--ui);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.7;
-  color: var(--primary-d);
-  border-left: 2px solid var(--marker);
-  padding-left: 10px;
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 6px;
+  color: var(--body);
+  border-left: 3px solid var(--primary);
+  padding-left: 12px;
+  max-width: 560px;
 }
-.tip-copy .tip .ic { width: 14px; height: 14px; flex-shrink: 0; margin-top: 3px; }
 
+/* 残りのポイント。ペルソナ第7周: 黒い角タイル＋アイコン（.point-ic）を撤去し、見出しと本文だけにした */
 .point-list {
   list-style: none;
   margin-top: clamp(36px, 6vw, 64px);
   border-top: 1px solid var(--line);
 }
 .point-item {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
-.point-ic {
-  width: 36px; height: 36px;
-  border-radius: var(--radius-s);
-  background: var(--ink);
-  border: 1px solid var(--ink);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--white);
-}
-.point-ic .ic { width: 18px; height: 18px; stroke-width: 2; }
-.point-body h4 { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
-.point-body p { font-size: 15px; color: var(--body-soft); line-height: 1.8; }
+.point-body h3 { font-size: 18px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+.point-body p { font-size: 16px; color: var(--ink); line-height: 1.8; }
 
-/* ---------- カテゴリ別チェックリスト（品目名＋確認項目。箱は作らない） ----------
-   ラウンド6 指摘（5）: 72px のサムネは中身が判別できず、1px 枠のボックスに小さな画像が乗る
-   構成が安く見えていた（512px 素材を 72px＝7.1倍で敷く BRIEF §1.11 の 2x 規約超過も残件だった）。
-   画像参照は page.tsx 側で外し、ここでは囲み枠も畳んで「上罫 1px ＋ 余白」だけの区切りにする
+/* ---------- 品物の種類別チェックリスト（品目名＋確認項目。箱は作らない） ----------
+   ラウンド6 指摘（5）: 画像参照は外し、囲み枠も畳んで「上罫 1px ＋ 余白」だけの区切りにする
    （§3 末尾の .point-list、/company の .co-vendor と同じヘアライン台帳の作法）。 */
 .cat-guide-grid {
   display: grid;
@@ -314,81 +288,98 @@
   padding: 16px 0 0;
   min-width: 0;
 }
-/* 品目名は明朝 600（見出しは明朝の正典）。アイコン列が無くなったので block に戻す */
+/* ペルソナ第12周: 品目名（ブランド品・ゲームなど）の見出しは語の途中で折らない（1語なので列幅を超えない）。
+   ペルソナ第13周: 開閉の見出し（summary）側の .cat-more .nw は、見出しが左右に割れる原因だったので削除した */
 .cat-guide-card .cat-name {
+  white-space: nowrap;
   display: block;
   font-family: var(--head);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--ink);
   margin-bottom: 10px;
 }
-.cat-guide-card ul { padding-left: 16px; }
-.cat-guide-card li { font-size: 15px; color: var(--body-soft); line-height: 1.85; margin-bottom: 4px; }
+/* ペルソナ第10周: 印なしで 18px 字下げされていた。「・」を付けたぶら下げ字下げ（1字）にする */
+.cat-guide-card ul { padding-left: 0; list-style: none; }
+.cat-guide-card li { font-size: 16px; color: var(--ink); line-height: 1.85; margin-bottom: 4px; padding-left: 1em; text-indent: -1em; }
+.cat-guide-card li::before { content: "・"; }
+/* そのほかの品目（開閉）。summary は行全体が押せる・高さ 48px 以上・16px */
+.cat-more { margin-top: clamp(24px, 3vw, 36px); border-top: 1px solid var(--line); }
+.cat-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 0;
+  font-family: var(--ui);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--primary);
+  cursor: pointer;
+  list-style: none;
+}
+.cat-more > summary::-webkit-details-marker { display: none; }
+/* ペルソナ第13周: 右端に開閉の印（藍の山形。開くと 180° 回る。company.css の .co-vendor-details と同じ流儀）。
+   文字が2行に折れても印は右端・縦中央に残る（flex-shrink:0） */
+.cat-more > summary::after {
+  content: "";
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .2s;
+}
+.cat-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+@media (prefers-reduced-motion: reduce) { .cat-more > summary::after { transition: none; } }
+.cat-more[open] > summary { margin-bottom: 12px; }
+.cat-more .cat-guide-grid { padding-top: 4px; }
 
 /* ---------- 末尾 CTA（--pale-2 の1ブロック。見出し・本文・ボタンを内包） ----------
-   ラウンド6 指摘（3 High / 6 High）: 濃紺帯が見出し＋本文2行で終わり、ボタン2本が帯の外の
-   白地に落ちて「帯からはみ出した崩れ」に見えていた（帯下端の余白＋白面の上端余白で
-   文と ボタンの間に 110px 超の白い谷ができていた）。指摘3 の推奨案 A のとおり面を --pale-2 に
-   替え、CTA 行を同じ section に内包して1ブロックに戻す。LINE CTA は --deep の上に置かない
-   規約（BRIEF §1.3・R4 A.4）を保ったまま、白の谷と帯の切断を同時に消す。
+   ラウンド6 指摘（3 High / 6 High）: 面を --pale-2 に替え、CTA 行を同じ section に内包して1ブロックに戻す。
+   LINE CTA は --deep の上に置かない規約（BRIEF §1.3・R4 A.4）を保つ。
    上罫の 1px だけで直前の白面と切り、下罫は引かない（.site-frame の下辺と二重線になるため）。
-   コントラスト: --pale-2(#f4f7fc) 上の --ink / --body / --primary はいずれも AA 達成
-   （/company の .about-cta と同じ地・同じ組み合わせ）。 */
+   コントラスト: --pale-2 上の --ink / --body / --primary はいずれも AA 達成。 */
 .pg-cta-band {
   background: var(--pale-2);
   border-top: 1px solid var(--line);
   padding: clamp(40px, 5.5vw, 64px) 0 clamp(30px, 4vw, 44px);
   text-align: left;
 }
-/* 出品へのラベルは .deep-band__label の位置だけを借り、書式は見本 v12 の .label（日本語・15px・700）に揃え、
+/* 出品へのラベルは .deep-band__label の位置だけを借り、書式は見本 v12 の .label（日本語・700）に揃え、
    濃紺地用の --lime から --primary に落とす（淡い地の上で --lime は読めないため） */
-.pg-cta-band .deep-band__label { color: var(--primary); font-family: var(--goth); font-size: 15px; font-weight: 700; letter-spacing: .08em; text-transform: none; }
+.pg-cta-band .deep-band__label { color: var(--primary); font-family: var(--goth); font-size: 16px; font-weight: 700; letter-spacing: .08em; text-transform: none; }
 .pg-cta-band h2 { font-size: clamp(20px, 2.8vw, 30px); color: var(--ink); margin-top: 14px; }
-.pg-cta-band p { font-size: 15px; color: var(--body); line-height: 1.95; margin-top: 14px; }
+.pg-cta-band p { font-size: 16px; color: var(--ink); line-height: 1.95; margin-top: 14px; }
+/* ペルソナ第14周: 締めのボタンを共通部品 ListingCta（LINE → 補足2行 → メール登録）に置き換えた。
+   組みは company の .about-cta-group と同じ（縦並び・幅 360px まで・中央寄せの文字）。補足は 16px の本文色 */
 .pg-cta-btns {
   display: flex;
-  justify-content: flex-start;
+  flex-direction: column;
   align-items: stretch;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 360px;
   margin-top: clamp(24px, 3vw, 32px);
 }
+.pg-cta-btns .btn { text-align: center; justify-content: center; }
+.pg-cta-band .pg-cta-note { font-size: 16px; line-height: 1.7; color: var(--ink); margin: 0; }
+.pg-cta-band .pg-cta-note .nw { display: block; white-space: nowrap; }
 
 /* ---------- レスポンシブ（共有部品と同じ 859px で折り返す） ---------- */
 @media (max-width: 859px) {
-  /* 390px 実測で 24px。.sp-bleed の2枚が縦に接して1枚の長い写真に見え、
-     良い例／避けたい例の対比が弱まるため、左右はフルブリードのまま縦だけ 32px 以上あける */
-  .compare-grid { grid-template-columns: 1fr; gap: clamp(32px, 8vw, 44px); }
-  /* ラウンド5 指摘（17）: flex の横一列は 390px で「3＋1」、700px で「2＋2」と幅ごとに
-     折り返しが変わり、4項目が不規則な塊になって読み飛ばされていた（150枚まで・スマホで十分
-     という安心材料が効いていない）。859px 以下は 2×2 に固定する。
-     文字は 13px から 14px・行間 1.8 に戻し（PC と同値）、2行以上になる項目でも
-     チェックと文の左端がそろうよう、アイコンは行頭に置いて 1行目に光学中心をあわせる
-     （align-items:center のままだと 3〜4行の項目でアイコンだけが中央に落ちる）。 */
-  .merit-bar-inner {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px clamp(14px, 4vw, 20px);
-    justify-content: stretch;
-  }
-  .merit-chip { align-items: flex-start; font-size: 15px; line-height: 1.8; }
-  /* 1行の高さ 14×1.8 ＝ 25.2px に対してアイコン 20px。(25.2 − 20) ÷ 2 ≒ 2.6px 下げる */
-  .merit-chip .ic { margin-top: 2.6px; }
   .cat-guide-grid { grid-template-columns: repeat(2, 1fr); }
   .shoot-step { gap: 12px; }
-  .shoot-step-num { font-size: 17px; min-width: 2.2em; }
-  .pg-cta-btns .btn { width: 100%; }
+  .shoot-step-num { font-size: 34px; min-width: 44px; }
+  .pg-cta-btns { max-width: none; }
+  /* ペルソナ第10周: 固定バー（Dock）が最後の本文に重なる対策。Dock の実高は 56px ＋ 端末の下の安全領域
+     （katazuke.css .dock: min-height calc(56px + env(safe-area-inset-bottom))）、body に 74px の逃げ代がある。
+     最後の帯（末尾 CTA）の下にも Dock 1 本ぶん＋余白を足し、ボタンが Dock に隠れないようにする。 */
+  .pg-cta-band { padding-bottom: calc(56px + env(safe-area-inset-bottom) + 24px); }
 }
 @media (max-width: 560px) {
-  /* 2×2 は 859px 以下の block が持つ（列間だけ詰める。文字サイズは 14px を維持） */
-  .merit-bar-inner { gap: 12px 14px; }
   .cat-guide-grid { grid-template-columns: 1fr; }
-  .guide-section-num { width: 38px; height: 38px; font-size: 16px; }
-}
-
-/* 4:3 固定のままだと 320px 幅で4項目が収まらず枠からあふれた（実測 168px に対し中身 197px）。
-   狭い幅では比率を外し、中身の高さで枠を伸ばす */
-@media (max-width: 400px) {
-  .compare-avoid { aspect-ratio: auto; }
+  .shoot-step-num { min-width: 40px; }
 }

@@ -3,58 +3,95 @@
    ヘッダー・フッター・Dock は SiteChrome が描く（ここでは描かない）。
    CTA 行は .hero-cta を併記する（chrome.tsx の Dock が監視する。画面内にある間は Dock を隠す）。 */
 
-.tp-wrap{max-width:1120px;margin:0 auto;padding:0 24px;}
+/* ペルソナ第7周(6): 最大幅を共通の var(--maxw) に、左右余白を .container（katazuke.css: 24px／560px 以下 18px）に
+   そろえた。本文の左端がヘッダー・フッターとずれていた */
+.tp-wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px;}
+@media (max-width:560px){.tp-wrap{padding:0 18px;}}
 .tp-sec{scroll-margin-top:72px;}
 .tp-nb{display:inline-block;}
+/* 文節を折らせない塊（business.css の .nw と同じ働き。ページ内に閉じて定義する） */
+.tp-main .nw{white-space:nowrap;}
 .tp-num{font-family:var(--num);font-variant-numeric:tabular-nums;letter-spacing:0;}
-@media (max-width:560px){.tp-main h1 br,.tp-main h2 br{display:none;}}
 .tp-main h1,.tp-main h2,.tp-main h3,.tp-main p,.tp-main li,.tp-main dd,.tp-main td,.tp-main th{line-break:strict;}
+/* ペルソナ第7周(5): 文末1〜2字だけ次の行に落ちる（「来／ません。」等）のを、<br> ではなく組版で防ぐ。
+   見出しは行の長さをそろえ、本文・リスト・表は最終行を短くしない */
+.tp-main h1,.tp-main h2,.tp-main h3,.tp-main dd{text-wrap:balance;}
+.tp-main p,.tp-main li,.tp-main td,.tp-main th,.tp-main figcaption{text-wrap:pretty;}
+/* ペルソナ第9周(3)②: 文節単位で折る（「カタヅ／ケ」「せん。」だけの行を作らない）。未対応のブラウザは従来どおり */
+.tp-main h1,.tp-main h2,.tp-main h3,.tp-main p,.tp-main li,.tp-main dd,.tp-main td,.tp-main th,.tp-main figcaption{word-break:auto-phrase;}
 
 /* ---------- ヒーロー ---------- */
 .tp-hero{padding:72px 0 0;}
 .tp-hero-grid{display:grid;grid-template-columns:6fr 5fr;gap:64px;align-items:start;}
 .tp-hero .label::before{display:none;}
+/* ペルソナ第9周(3)⑤: PC は左列（見出し・リード・CTA）が右の写真＋カードより長く、下端がそろっていなかった。
+   行を引き伸ばし、右列の写真が余りを吸収して、左のCTA下端と右の注記下端をそろえる（写真は絶対配置で cover） */
+@media (min-width:901px){
+  .tp-hero-grid{align-items:stretch;}
+  .tp-hero-grid>div:last-child{display:flex;flex-direction:column;}
+  .tp-visual{flex:1 1 auto;display:flex;flex-direction:column;}
+  .tp-photo{flex:1 1 auto;aspect-ratio:auto;min-height:420px;position:relative;}
+  .tp-photo picture{position:absolute;inset:0;height:auto;}
+}
 .tp-hero h1{font-size:clamp(30px,4.2vw,50px);line-height:1.5;margin-top:24px;}
-.tp-lead{margin:28px 0 40px;max-width:27em;}
-/* .hero-cta（katazuke.css）の margin-top:30px・gap:14px を、見本の行間に合わせて上書き（詳細度で勝つ） */
-.tp-hero .tp-sub.hero-cta,.tp-fee .tp-sub.hero-cta{display:flex;gap:20px 28px;align-items:center;flex-wrap:wrap;margin-top:0;}
-.tp-sub .link{font-size:16px;}
+.tp-lead{margin:24px 0 16px;max-width:27em;}
+/* ペルソナ第7周(3)(4): CTA は縦に「LINE → 補足1行 → メール登録（枠線ボタン）」。両ボタンを同じ幅にそろえる。
+   .hero-cta（katazuke.css）の margin-top:30px・gap:14px は詳細度で上書き。.btn の min-height:56px は 48px 以上を満たす */
+.tp-hero .tp-sub.hero-cta,.tp-fee .tp-sub.hero-cta{display:flex;flex-direction:column;align-items:stretch;gap:0;flex-wrap:nowrap;margin-top:0;max-width:380px;}
+.tp-line-note{margin:12px 0 20px;font-size:16px;line-height:1.7;color:var(--body);}
+/* ペルソナ第10周(1): 立ち上げ段階の事実の1文は、リード直後・CTA の上（第9周のカード直下から戻した）。本文と同じ大きさ・本文色。
+   「参加している業者を見る」は小さな文字リンク1つ */
+.tp-vendor-status{margin:0 0 20px;max-width:27em;color:var(--body);text-align:left;}
+.tp-vendor-status__link{display:flex;align-items:center;min-height:44px;width:fit-content;font-size:16px;}
 
 .tp-visual{position:relative;padding-bottom:24px;}
 .tp-photo{margin:0;border-radius:var(--radius);overflow:hidden;aspect-ratio:4/5;}
 .tp-photo picture{display:block;height:100%;}
 .tp-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:100% 40%;
   filter:saturate(.8) contrast(.96) sepia(.06);}
-.tp-device{position:absolute;left:-48px;bottom:40px;width:300px;max-width:300px;margin:0;}
-.tp-screen{border:1px solid var(--line-strong);border-radius:var(--radius);overflow:hidden;background:var(--white);}
-.tp-bar{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);font-size:14px;}
-.tp-bar b{font-family:var(--maru);font-size:15px;color:var(--ink);letter-spacing:.1em;}
+/* ペルソナ第13周(3)④: カードを写真の右下寄せ（旧 left:-48px）にし、写真内のスマホ画面（左側）にかぶらないようにした */
+.tp-device{position:absolute;left:auto;right:16px;bottom:40px;width:300px;max-width:300px;margin:0;}
+.tp-screen{position:relative;border:1px solid var(--line-strong);border-radius:var(--radius);overflow:hidden;background:var(--white);}
+/* ペルソナ第7周(1): 右上の「例」の札。カードが実在の店・実画面に見えないよう、ヘッダー帯の右端に置く */
+/* ペルソナ第13周(3)②: 見本ラベルはカードの外側の上。背景・枠のないタブ風でない小さな文字（16px・本文色・太字）。ペルソナ第12周(5)①の「カード内側のタブ」は撤回 */
+/* ペルソナ第14周(3): 写真に直接のって末尾が紺の毛布に重なり読みにくかった。--paper の地＋左右8px の余白を付けた */
+.tp-ex{display:block;width:fit-content;margin:0 0 6px;padding:2px 8px;background:var(--paper);font-size:16px;font-weight:700;line-height:1.5;color:var(--ink);text-align:left;}
+.tp-bar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-size:16px;}
+.tp-bar b{white-space:nowrap;font-family:var(--maru);font-size:16px;color:var(--ink);letter-spacing:.1em;}
 .tp-ttl{padding:16px 16px 6px;}
-.tp-ttl p{font-size:14px;color:var(--body-soft);}
+.tp-ttl p{font-size:16px;color:var(--body);}
 .tp-ttl h3{font-size:17px;font-family:var(--goth);}
 .tp-bids{list-style:none;margin:0;padding:0 16px 8px;}
-.tp-bids li{display:grid;grid-template-columns:1fr auto;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;}
+.tp-bids li{display:grid;grid-template-columns:1fr auto;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:16px;}
 .tp-bids li:last-child{border-bottom:0;}
 .tp-bids b{font-family:var(--num);font-weight:600;font-size:20px;color:var(--ink);}
-.tp-bids b small{font-family:var(--goth);font-size:14px;font-weight:500;margin-left:1px;}
-.tp-bids li.tp-top b{color:var(--accent);}
+.tp-bids b small{font-family:var(--goth);font-size:16px;font-weight:500;margin-left:1px;}
+/* ペルソナ第15周(1): 赤（--accent）の太字をやめ、金額は他の行と同じ墨色。最高額は A社の下の札（.tp-best）で示す */
+.tp-best{display:block;width:fit-content;margin-top:2px;padding:0 8px;background:var(--marker);color:var(--ink);font-size:16px;font-style:normal;font-weight:500;line-height:1.6;border-radius:var(--radius-s);}
 .tp-act{padding:6px 16px 18px;}
-.tp-act div{background:var(--primary);color:var(--white);text-align:center;border-radius:var(--radius);padding:12px;font-weight:700;font-size:15px;}
+/* ペルソナ第8周(4): ボタンの見た目（藍の塗り）をやめ、「見本」と読める本文色の文字にした。枠・塗りなし */
+.tp-act div{color:var(--body);text-align:center;padding:12px 0 0;border-top:1px dashed var(--line-strong);font-weight:400;font-size:16px;line-height:1.6;}
 .tp-cap{font-size:16px;color:var(--body);margin-top:16px;text-align:right;line-height:1.7;}
 
 .tp-facts{display:grid;grid-template-columns:repeat(3,1fr);margin:80px 0 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--line);}
 .tp-facts div{padding:24px 24px 26px 0;}
 .tp-facts div+div{padding-left:28px;border-left:1px solid var(--line);}
-.tp-facts dt{font-size:15px;color:var(--body-soft);}
+.tp-facts dt{font-size:16px;color:var(--body);}
 .tp-facts dd{margin:4px 0 0;font-family:var(--maru);font-weight:700;color:var(--ink);font-size:21px;line-height:1.6;}
 @media (max-width:900px){
   .tp-sec{scroll-margin-top:60px;}
-  .tp-hero{padding-top:40px;}
-  .tp-hero-grid{grid-template-columns:1fr;gap:40px;}
+  .tp-hero{padding-top:28px;}
+  /* ペルソナ第8周(1): スマホの1画面目に入札カードの上端が入るよう、縦の間合いを詰める */
+  .tp-hero-grid{grid-template-columns:1fr;gap:24px;}
+  .tp-hero h1{font-size:clamp(26px,7vw,30px);margin-top:14px;}
+  .tp-lead{margin:16px 0 8px;line-height:1.75;}
+  .tp-vendor-status{margin-bottom:12px;}
+  .tp-line-note{margin:8px 0 12px;}
   .tp-visual{max-width:440px;margin:0 auto;padding-bottom:0;}
-  .tp-photo{aspect-ratio:16/9;}
+  .tp-photo{aspect-ratio:2/1;}
   .tp-photo img{object-position:50% 60%;}
-  .tp-device{position:relative;left:auto;bottom:auto;margin:-24px 0 0 auto;max-width:300px;width:86%;}
+  /* ペルソナ第13周(3)②: 見本ラベルがカードの上に付いたので、写真に重ねず（旧 margin-top:-24px）写真の下に置く */
+  .tp-device{position:relative;left:auto;right:auto;bottom:auto;margin:16px 0 0 auto;max-width:300px;width:86%;}
   .tp-cap{text-align:center;}
   .tp-facts{grid-template-columns:1fr;margin-top:56px;}
   .tp-facts div,.tp-facts div+div{padding:18px 0;border-left:0;}
@@ -67,32 +104,38 @@
 .tp-promise li{display:grid;grid-template-columns:5fr 6fr;gap:0 64px;padding:32px 0;border-bottom:1px solid var(--line);align-items:baseline;}
 .tp-promise h3{font-size:19px;line-height:1.6;}
 .tp-promise p{max-width:32em;}
+/* ペルソナ第12周(1): 行末が詩のようにばらつくので balance は使わない。pretty のみ（.tp-main p の共通指定）を明示 */
+.tp-main .tp-lead,.tp-main .tp-vendor-status,.tp-main .tp-promise p{text-wrap:pretty;}
+.tp-promise p+p{margin-top:8px;}
 @media (max-width:900px){.tp-promise-sec{padding:80px 0 72px;}.tp-promise li{grid-template-columns:1fr;gap:8px;}}
 
 /* 見出し区画の右列に添える小さな写真（右列幅の半分・4:3）。色調と角丸は共通の .kdz-photo */
 /* 右列は本文（左）と写真（右）の2段組。align-items:end で、写真の下端が左の見出しの下端（.sec-head は end 揃え）に揃う */
 .tp-trust-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,40%);gap:24px;align-items:end;}
 .tp-trust-photo{margin:0;}
-@media (max-width:900px){.tp-trust-side{grid-template-columns:1fr;}.tp-trust-photo{max-width:60%;}}
+@media (max-width:900px){.tp-trust-side{grid-template-columns:1fr;}
+  /* ペルソナ第7周(9): スマホで幅60%のまま左に浮いていた。列の幅いっぱい（タブレットは 520px まで） */
+  .tp-trust-photo{width:100%;max-width:520px;}}
 
 .tp-who{margin-top:56px;background:var(--white);border:1px solid var(--line);border-radius:var(--radius);overflow-x:auto;}
 .tp-who table{width:100%;border-collapse:collapse;font-size:16px;min-width:520px;}
 .tp-who caption{text-align:left;padding:20px 24px 4px;font-weight:700;color:var(--ink);}
 .tp-who th,.tp-who td{padding:14px 24px;border-bottom:1px solid var(--line);text-align:left;}
-.tp-who thead th{font-size:15px;color:var(--body-soft);font-weight:500;}
-.tp-who__note{margin:0;padding:14px 24px 18px;border-top:1px solid var(--line);font-size:15px;line-height:1.7;color:var(--body);}
+.tp-who thead th{font-size:16px;color:var(--body);font-weight:500;}
+.tp-who__note{margin:0;padding:14px 24px 18px;border-top:1px solid var(--line);font-size:16px;line-height:1.7;color:var(--body);}
 .tp-who tbody th{font-weight:500;color:var(--ink);}
 .tp-who tbody tr:last-child th,.tp-who tbody tr:last-child td{border-bottom:0;}
-.tp-who td.tp-no{color:var(--body-soft);}
+/* ペルソナ第7周(7): 「見えない」は小さく薄い字にしない（16px 以上・本文色。見える側は太字＋墨色で区別する） */
+.tp-who td.tp-no{color:var(--body);font-weight:500;}
 .tp-who td.tp-yes{color:var(--ink);font-weight:700;}
 @media (max-width:560px){
-  .tp-who table{min-width:0;font-size:15px;}
+  .tp-who table{min-width:0;font-size:16px;}
   .tp-who th,.tp-who td{padding:12px 10px;}
   /* 第3周 PDCA（AD #5・田中 #4）: 390px で「見え／る」「入札／中」と語の途中で折れていた。
      値の列は折り返さず、1列目（情報の名前）だけを折り返させる。 */
   .tp-who thead th:not(:first-child),.tp-who td{white-space:nowrap;padding-left:8px;padding-right:8px;}
   .tp-who caption{padding:16px 10px 4px;}
-  .tp-who thead th{font-size:15px;}
+  .tp-who thead th{font-size:16px;}
   .tp-who__note{padding:12px 10px 16px;}
 }
 
@@ -105,20 +148,31 @@
 .tp-step-n{font-family:var(--num);font-weight:400;font-size:44px;line-height:1;color:var(--primary);min-width:56px;}
 .tp-steps h3{font-size:20px;line-height:1.5;}
 .tp-steps p{max-width:30em;color:var(--body);}
-.tp-steps p small{display:block;margin-top:8px;font-size:16px;color:var(--body);}
-.tp-step-photo{grid-column:1;grid-row:2;margin:4px 0 0 76px;}
+/* ペルソナ第9周(3)⑦: 補足文（スマホのカメラだけで〜など）が本文より小さく見えた。本文と同じ大きさ（inherit）・同じ本文色 */
+.tp-steps p small{display:block;margin-top:8px;font-size:inherit;line-height:inherit;color:var(--body);}
+/* ペルソナ第9周(3)⑥: 写真は対応する手順の直下（PC は右列の本文の下）。旧: 節の冒頭に2枚まとめていた（第7〜8周） */
+/* ペルソナ第12周(5)②: 写真を右列の本文の下に単独で置くと左に約400pxの空きができた。右列の中で本文（左）と写真（右・240px）を横に並べる */
+/* ペルソナ第13周(3)③: 写真つきの手順1・4だけ本文列が約290pxに狭まっていた。写真は左の空き列（見出しの下）に移し、本文は全手順で同じ幅（右列いっぱい）にする。
+   旧: 本文（左）と写真（右・240px）を右列の中で横並び（第12周） */
+.tp-step-body{display:contents;}
+.tp-steps>li:has(.tp-step-photo)>.tp-step-body>p{grid-column:2;grid-row:1 / span 2;}
+.tp-step-photo{grid-column:1;grid-row:2;margin:16px 0 0 76px;max-width:280px;}
 .tp-step-photo img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;object-position:50% 58%;
   border-radius:var(--radius);filter:saturate(.8) contrast(.96) sepia(.06);}
 /* 縦長素材を 3:2 に切る。スマホ（素材の y≒65% 以下）が中途半端に見切れないよう、窓を y≒20〜64% に寄せて品物の列だけを見せる */
 .tp-step-photo--1 img{object-position:50% 35%;}
 .tp-step-photo figcaption{margin-top:12px;font-size:16px;color:var(--body);line-height:1.7;}
-.tp-step-photo figcaption span{display:block;font-size:15px;color:var(--body-soft);}
+.tp-step-photo figcaption span{display:block;font-size:16px;color:var(--body);}
 @media (max-width:900px){
   .tp-flow{padding:96px 0;}
   .tp-steps>li{grid-template-columns:1fr;gap:12px;padding:28px 0;}
   .tp-step-n{font-size:34px;min-width:44px;}
   .tp-steps p{padding-left:64px;}
-  .tp-step-photo{grid-column:1;grid-row:auto;margin:8px 0 0 64px;}
+  .tp-step-body{display:block;}
+  .tp-steps>li:has(.tp-step-photo)>.tp-step-body>p{grid-column:auto;grid-row:auto;}
+  .tp-step-photo{grid-column:auto;grid-row:auto;margin:8px 0 0 64px;max-width:none;}
+  .tp-step-photo+p{margin-top:28px;}
+  .tp-step-photo img{aspect-ratio:16/9;}
 }
 @media (max-width:480px){
   .tp-steps p{padding-left:0;}
@@ -131,6 +185,9 @@
 /* ---------- 料金 ---------- */
 .tp-fee-sec{padding:120px 0 144px;}
 .tp-fee{display:grid;grid-template-columns:5fr 6fr;gap:64px;align-items:start;}
+/* ペルソナ第8周(3): 0円の打消し。見出し直下・本文サイズ（17px）・太字・墨色 */
+/* ペルソナ第9周(3)③: 太字をやめ、本文と同じ太さ・色（0円の下の注記） */
+.tp-fee-caveat{margin-top:20px;font-size:17px;line-height:1.85;color:var(--body);font-weight:400;}
 .tp-fee-big{font-family:var(--num);font-weight:400;font-size:clamp(120px,15vw,184px);line-height:.9;color:var(--ink);letter-spacing:-.05em;margin-top:20px;}
 .tp-fee-big small{font-family:var(--maru);font-size:.24em;font-weight:700;letter-spacing:0;margin-left:10px;}
 .tp-fee h2{font-size:clamp(22px,2.4vw,26px);line-height:1.6;margin-top:28px;}
@@ -144,9 +201,10 @@
 /* ---------- 運営者 ---------- */
 .tp-operator{background:var(--paper-2);padding:72px 0;}
 .tp-operator dl{display:grid;grid-template-columns:repeat(4,1fr);gap:24px 40px;margin:28px 0 0;}
-.tp-operator dt{font-size:15px;color:var(--body-soft);}
+.tp-operator dt{font-size:16px;color:var(--body);}
 .tp-operator dd{margin:2px 0 0;color:var(--ink);font-weight:500;}
-.tp-operator dd small{display:block;font-size:15px;color:var(--body-soft);font-weight:400;}
-.tp-operator-note{margin-top:24px;font-size:15px;color:var(--body-soft);}
+.tp-operator dd small+small{margin-top:2px;}
+.tp-operator dd small{display:block;font-size:16px;color:var(--body);font-weight:400;}
+.tp-operator-note{margin-top:24px;font-size:16px;color:var(--body);}
 @media (max-width:900px){.tp-operator dl{grid-template-columns:1fr 1fr;}}
 @media (max-width:480px){.tp-operator dl{grid-template-columns:1fr;}}

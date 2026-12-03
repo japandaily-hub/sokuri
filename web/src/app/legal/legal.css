@@ -6,7 +6,7 @@
    ============================================================ */
 
 .doc-wrap {
-  max-width: 760px;
+  max-width: var(--maxw-text);
   margin: 0 auto;
   padding: clamp(40px, 6vw, 80px) 24px clamp(64px, 8vw, 108px);
 }
@@ -41,37 +41,30 @@
   border-bottom: 1px solid var(--line);
 }
 
-.doc-lead {
+/* ペルソナ第4周: 注記の箱は1種類（淡い地＋左 3px の藍罫・角丸なし）。旧 .doc-lead（淡青＋角丸）と .doc-warn（暖色＋金枠）の2種類を、
+   /terms・/privacy の .legal-body .note と同じ見た目に統合した。 */
+.doc-lead,
+.doc-warn {
   font-size: 15px;
-  color: var(--body-soft);
-  line-height: 1.9;
-  margin-bottom: 36px;
-  padding: 16px 20px;
-  background: var(--pale);
-  border-radius: var(--radius-s);
+  color: var(--ink);
+  line-height: 1.85;
+  padding: 14px 18px;
+  background: var(--pale-2);
+  border: 0;
   border-left: 3px solid var(--blue);
+  border-radius: 0;
 }
-
-/* ユーザーの費用（表に埋めず、表の前に単独ブロックで置く） */
+.doc-lead { margin-bottom: 36px; }
 .doc-free {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: clamp(20px, 4vw, 36px);
-  align-items: center;
+  /* ペルソナ第3周: 大きな「¥0」を消したので1列（見出し＋注記） */
+  display: block;
   padding: clamp(24px, 4vw, 36px) 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   margin-bottom: clamp(40px, 5vw, 56px);
 }
-.doc-free__num {
-  font-family: var(--head);
-  font-weight: 700;
-  font-size: clamp(44px, 9vw, 72px);
-  line-height: 1;
-  color: var(--primary);
-  letter-spacing: 0.02em;
-}
 .doc-free__lead {
+  margin: 0;
   font-family: var(--head);
   font-weight: 700;
   font-size: clamp(17px, 2.2vw, 21px);
@@ -80,7 +73,7 @@
 }
 .doc-free__sub {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   line-height: 1.85;
   margin-top: 8px;
 }
@@ -88,33 +81,32 @@
 /* 取引の相手と運営への連絡（ラウンド5 指摘 14）。¥0 ブロックと同じ「上下 1px の罫で挟む」
    構えに揃え、囲みの箱は増やさない。ラウンド5 指摘（5）の「¥0 以降が表組みだけで単調」に対する
    息継ぎも兼ねる。 */
+/* ペルソナ第10周: 中ほどの注記2つ（「買取を行うのは登録業者です。」等）は、左線・下罫を外して太字の書き出しの普通の段落にした。箱は冒頭の注記（.doc-lead）だけ。 */
 .doc-assure {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: clamp(24px, 4vw, 32px);
-  margin-bottom: clamp(40px, 5vw, 56px);
+  padding-bottom: 0;
+  margin-bottom: clamp(32px, 4vw, 44px);
 }
 .doc-assure__list { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
 .doc-assure__list li {
   font-size: 15px;
-  color: var(--body);
+  color: var(--ink);
   line-height: 1.9;
-  padding-left: 14px;
-  border-left: 2px solid var(--pale);
 }
 .doc-assure__list strong { color: var(--ink); font-weight: 600; }
 .doc-assure__list a,
 .doc-assure__more a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
-.doc-assure__more { font-size: 15px; color: var(--body-soft); line-height: 1.85; margin-top: 16px; }
+.doc-assure__more { font-size: 15px; color: var(--ink); line-height: 1.85; margin-top: 16px; }
 
 /* 目次（ラウンド5 指摘 12）。/terms の .terms-toc・/privacy の .pp-toc と同じ構え。 */
 .doc-toc {
-  border-top: 1px solid var(--line);
+  /* ペルソナ第11周: 目次を h1・改定日の直後へ移したため、.doc-meta の下罫と上罫が二重に並んだ。上罫を外して1本にした */
+  border-top: 0;
   border-bottom: 1px solid var(--line);
   padding: 18px 0;
   margin-bottom: clamp(8px, 1vw, 12px);
 }
 .doc-toc__label {
-  font-family: var(--ui); font-size: 15px; font-weight: 600; letter-spacing: 0.08em;
+  font-family: var(--ui); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; /* ペルソナ第14周: 600 → 700（privacy・terms の目次見出しと同じ） */
   color: var(--body-soft); margin-bottom: 10px;
 }
 .doc-toc__list {
@@ -149,6 +141,8 @@
   white-space: nowrap;
 }
 .spec-table td {
+  /* ペルソナ第12周: スマホで「順次拡大予／定」「ありませ／ん」と語中で割れたため文節で折る */
+  word-break: auto-phrase;
   padding: 16px 0;
   border-top: 1px solid var(--line-soft);
   color: var(--ink);
@@ -169,56 +163,52 @@
   text-underline-offset: 2px;
 }
 .spec-table td ul {
-  padding-left: 18px;
+  list-style: none;
+  padding-left: 0;
   margin: 6px 0 0;
 }
+/* ペルソナ第11周: 印のない箇条書きに「・」を付け、1em のぶら下げインデントにした（/terms・/privacy の .legal-body ul と同じ型） */
+.spec-table td ul > li { position: relative; padding-left: 1em; }
+.spec-table td ul > li::before { content: "・"; position: absolute; left: 0; }
 .spec-table td li {
   margin-bottom: 4px;
   line-height: 1.75;
 }
 .spec-table td .note {
   font-size: 15px;
-  color: var(--body-soft);
+  color: var(--ink); /* ペルソナ第11周: 本文の灰色（--body-soft）をやめ --body に */
   margin-top: 6px;
 }
 
 /* 運営者情報の表の直上に置く確定値の1行（R6 指摘 14）。
    囲み・地色は持たせない（帯 → 箱 → 表と囲みが続くのを避ける・正典「区切りは1px罫と余白」）。
-   表の 1 行目（事業者名）と重複して見えないよう、本文色より一段薄い --body-soft に落とす。 */
+   ペルソナ第11周: 薄い灰色は読みにくいため、本文色 --body に戻した（旧: --body-soft）。 */
 .doc-owner-line {
   font-size: 15px;
-  color: var(--body-soft);
+  color: var(--ink);
   line-height: 1.85;
   margin: 0 0 16px;
 }
 
 /* セクション見出し（節罫線は 1px、節間は clamp で開ける） */
+/* ペルソナ第11周: 条文の見出しの型を /terms・/privacy と1種類にそろえた（22px・上 1px 罫・下罫なし）。
+   旧: 19px＋下罫で、直下の表の上罫（2px）と二重の線になっていた。 */
 .doc-section-title {
   font-family: var(--head);
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--navy);
-  margin: clamp(48px, 6vw, 72px) 0 18px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  margin: clamp(40px, 5vw, 56px) 0 16px;
+  padding-top: clamp(28px, 3.5vw, 36px);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
   /* 目次（.doc-toc）からのページ内移動で、節見出しが共通ヘッダー（76px）に隠れない余白 */
   scroll-margin-top: 96px;
 }
 
-/* 注意書き */
-.doc-warn {
-  background: var(--warm);
-  border: 1px solid var(--gold);
-  border-radius: var(--radius-s);
-  padding: 16px 18px;
-  font-size: 15px;
-  color: var(--ink);
-  line-height: 1.8;
-  margin-bottom: 28px;
-}
-.doc-warn strong {
-  color: var(--gold-text); /* --gold(#e5a323) は淡い背景と 2.0:1 で不足。AA 4.5:1 以上の濃い琥珀 */
-}
+/* 注意書き（見た目は上の .doc-lead と同じ1種類） */
+.doc-warn { margin-bottom: 28px; }
+.doc-warn strong { color: var(--ink); }
 
 /* フッターナビ */
 .doc-nav {
@@ -238,26 +228,34 @@
 }
 
 @media (max-width: 560px) {
+  .doc-section-title { font-size: 20px; } /* /privacy・/terms と同じ（560px 以下は 20px） */
   .doc-wrap {
-    padding-inline: 18px;
+    padding-inline: 18px; /* サイト共通のスマホ余白（.container の 560px 以下 = 18px）。terms・privacy・company と同じ値 */
   }
   .doc-free {
-    grid-template-columns: 1fr;
-    gap: 10px;
+    display: block;
   }
   /* 390px では 2 列だと「サービス内容・取引条件」が 2 行に折れる */
   .doc-toc__list {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* ペルソナ第11周: 表の項目名列（118px）が「メールアドレ／ス」と折れたため、560px 以下は項目名を上・値を全幅の1列にする */
+  .spec-table, .spec-table tbody, .spec-table tr, .spec-table th, .spec-table td { display: block; width: 100%; }
   .spec-table th {
-    width: 118px;
     font-size: 15px;
-    padding-right: 14px;
-    white-space: normal; /* 130px 固定＋nowrap だと 390px で右側が食み出す */
+    padding: 16px 0 2px;
+    white-space: normal;
+    border-top: 1px solid var(--line-soft);
   }
   .spec-table td {
     font-size: 15px;
+    padding: 0 0 16px;
+    border-top: 0;
   }
+  .spec-table tr:first-child th { border-top: 2px solid var(--navy); }
+  .spec-table tr:first-child td { border-top: 0; }
+  .spec-table tr:last-child th { border-bottom: 0; }
+  .spec-table tr:last-child td { border-bottom: 1px solid var(--line); }
 }
 
 /* M-12（2周目監査・中）: 目次のリンクは行の高さ（約20〜21px）しかタップ領域がなかった。
@@ -268,4 +266,16 @@
     align-items: center;
     min-height: 44px;
   }
+}
+
+/* ペルソナ第13周: 日付「2026年11月18日」が「2026年11月／18日」と途中で折れたため、制定日・改定日をそれぞれ折り返し禁止にする（2つの日付の間の全角空白では折れる） */
+.nw-date { white-space: nowrap; }
+
+/* ペルソナ第15周: 短い句の途中で折らない（冒頭注記の「に基づき、」） */
+/* ペルソナ第16周: スマホでは行末を乱したため PC だけに効かせる */
+@media (min-width: 860px) { .doc-nw { white-space: nowrap; } }
+
+/* 修正の仕上げ: スマホでは冒頭の注記の行末が文節改行でばらつくため、この箱だけ文字単位で詰めて折り返す（禁則は strict）。 */
+@media (max-width: 859px) {
+  .doc-lead { word-break: normal; line-break: strict; text-align: justify; }
 }

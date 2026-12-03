@@ -17,7 +17,9 @@ import { TERMS_VERSION_OUTDATED_CODE, TERMS_VERSION_OUTDATED_MESSAGE, USER_TERMS
 import { Reveal } from "@/components/kdz/interactions";
 import "./signup.css";
 
-const STEPS = ["アカウント", "プロフィール", "確認", "完了"];
+/* ペルソナ第11周(1): 手順ラベルを大きくした結果、390px で「アカウント」と「プロフィール」が重なり「アカウン／ロフィール」になった。
+   ラベルを3字以内に短縮（各ステップの見出しは「アカウントを作成する」「プロフィールを設定する」のまま） */
+const STEPS = ["登録", "お名前", "確認", "完了"];
 
 function pwScore(v: string): number {
   let s = 0;
@@ -135,7 +137,7 @@ export default function SignupPage() {
       <div className="flow-header">
         <div className="flow-header-inner">
           <Link href="/" aria-label="カタヅケ トップへ">
-            <KdzLogo size={18} />
+            <KdzLogo size={20} />
           </Link>
           <div className="flow-steps">
             {STEPS.map((label, i) => {
@@ -155,7 +157,7 @@ export default function SignupPage() {
       <main id="main">
         <Reveal as="aside" variant="zoom" className="auth-side">
           <AuthSidePhoto src="/img/v2/ex-lot-closet.webp" width={1536} height={1024} />
-          <p className="auth-side__line">撮って、あとは待つだけ。</p>
+          <p className="auth-side__line">撮って、入札を待ちます。</p>
           <p className="auth-side__note">（写真はイメージです）</p>
         </Reveal>
         <div className="flow-wrap">
@@ -190,12 +192,12 @@ export default function SignupPage() {
                   /login?callbackUrl=%2Fcreate へのリンク（app/page.tsx:101/207/539）で、
                   ここの LINE ログイン（signIn("line")）と遷移が同じではないため。 */}
               <div className="signup-line-slot">
-                <p className="signup-line-note">お使いのLINEアカウントでそのまま登録できます。パスワードの設定は不要です。</p>
+                <p className="signup-line-note">LINEなら、パスワードは要りません。</p>
                 {/* N-2（2周目監査・高）: LINE の経路にも、メール登録（手順3）と同じ必須の同意チェックを置き、
                     同意するまでボタンを押せないようにする（判定は lib/line-consent.ts）。 */}
                 <LineConsentAuth label="LINEアカウントで無料登録" callbackUrl="/create" />
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18, color: "var(--body-soft)", fontSize: 14, fontWeight: 600, letterSpacing: ".04em" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18, color: "var(--body)", fontSize: 16, fontWeight: 600, letterSpacing: ".04em" }}>
                 <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
                 メールアドレスで登録
                 <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
@@ -219,7 +221,7 @@ export default function SignupPage() {
                 <div className={`field${errs.pw ? " has-error" : ""}`}>
                   <label htmlFor="inp-pw">パスワード<span className="req">必須</span></label>
                   <PasswordField id="inp-pw" value={password} onChange={setPassword} placeholder="8文字以上" autoComplete="new-password" minLength={8} />
-                  <p id="pw-rule" style={{ fontSize: 14, color: "var(--body-soft)", lineHeight: 1.7, margin: "6px 0 0" }}>
+                  <p id="pw-rule" style={{ fontSize: 16, color: "var(--body)", lineHeight: 1.7, margin: "6px 0 0" }}>
                     8文字以上で入力してください（128文字まで）。英字と数字、記号を混ぜると、より安全です。
                   </p>
                   <PwStrength value={password} />
@@ -232,9 +234,6 @@ export default function SignupPage() {
                 </div>
               </div>
 
-              <p style={{ fontSize: 12.5, color: "var(--body-soft)", textAlign: "center", lineHeight: 1.75 }}>
-                すでにアカウントをお持ちの方は<Link href="/login" style={{ color: "var(--blue)", fontWeight: 600 }}>ログイン →</Link>
-              </p>
             </div>
           )}
 
@@ -314,33 +313,47 @@ export default function SignupPage() {
             </div>
           )}
 
+          {/* フッターボタン（完了画面では非表示）。
+              ペルソナ第7周: 画面下の固定バーが1画面目でメールアドレス欄に重なり、入力前から「次へ」を
+              促して見えた（4人中3人）。固定をやめ、フォームの直後に通常のボタンとして置く（.flow-footer--inline）。 */}
+          {/* ペルソナ第9周(1): 全体写真の撮影で固定バーの .flow-footer が隠され、送信ボタンが写らなかった。
+              class 名から flow-footer を外し（通常配置の専用ブロック .signup-actions）、入力欄の直後に置く。
+              次に聞かれる項目は実装どおりに1行で示す（手順1の次＝お名前、手順2の次＝内容の確認と同意）。 */}
+          {step < 4 && (
+            <div className="signup-actions">
+              {step === 1 && <p className="signup-next-note">次の画面で、お名前を入力します（お名前は業者には渡りません）。そのあと内容を確認して、登録が完了します。</p>}
+              {step === 2 && <p className="signup-next-note">次の画面で、入力した内容を確認し、利用規約への同意を選びます。</p>}
+              <div className="inner">
+                {step > 1 && (
+                  <button type="button" className="btn-flow-back" onClick={() => goTo(step - 1)}>戻る</button>
+                )}
+                <button type="button" className="btn-flow-next" onClick={onNext} disabled={busy}>
+                  {busy ? (
+                    <><span className="spinning">↻</span> 登録中…</>
+                  ) : step === 3 ? (
+                    <>登録する<Ic name="arrow" /></>
+                  ) : step === 1 ? (
+                    /* ペルソナ評価（3周目）: 画面下の固定ボタンが LINE とメールのどちらの続きか分からなかった。 */
+                    <>メールで登録して次へ<Ic name="arrow" /></>
+                  ) : (
+                    <>次へ<Ic name="arrow" /></>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ペルソナ第9周: ログインへの案内は送信ボタンの上にあり、ボタンより先に目に入っていた。ボタンの後ろへ移し、本文と同じ大きさにする。 */}
+          {step === 1 && (
+            <p style={{ fontSize: 16, color: "var(--body)", textAlign: "center", lineHeight: 1.75, marginTop: 16 }}>
+              すでにアカウントをお持ちの方は<Link href="/login" style={{ color: "var(--blue)", fontWeight: 600 }}>ログイン →</Link>
+            </p>
+          )}
+
           {step < 4 && <TrustRow />}
 
         </div>
       </main>
-
-      {/* フッターボタン（完了画面では非表示） */}
-      {step < 4 && (
-        <div className="flow-footer">
-          <div className="inner">
-            {step > 1 && (
-              <button type="button" className="btn-flow-back" onClick={() => goTo(step - 1)}>戻る</button>
-            )}
-            <button type="button" className="btn-flow-next" onClick={onNext} disabled={busy}>
-              {busy ? (
-                <><span className="spinning">↻</span> 登録中…</>
-              ) : step === 3 ? (
-                <>登録する<Ic name="arrow" /></>
-              ) : step === 1 ? (
-                /* ペルソナ評価（3周目）: 画面下の固定ボタンが LINE とメールのどちらの続きか分からなかった。 */
-                <>メールで登録して次へ<Ic name="arrow" /></>
-              ) : (
-                <>次へ<Ic name="arrow" /></>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
