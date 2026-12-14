@@ -131,13 +131,23 @@ def test_not_null_violation_keeps_the_column_name_as_the_only_clue():
     )
 
 
+def _data_error_summaries(rest: str) -> set[str]:
+    """22 系（データ不正）の要約として許す文字列。
+
+    SQLAlchemy 2.1.9 までは asyncpg の DataError を汎用の DBAPIError（orig=Error）で包み、
+    2.1.10 からは DataError（orig=DataError）で包む。どちらも値を含まないことは
+    ``_assert_no_raw_values`` で別に確かめるので、ここでは両方の版の形を許す。
+    """
+    return {f"DBAPIError orig=Error {rest}", f"DataError orig=DataError {rest}"}
+
+
 def test_data_error_message_itself_is_not_kept():
     """22P02 は本文（M）に入力値が入る。DB 例外の文言は種類を問わず出さない。"""
     exc = pg_server_error(_INVALID_TEXT_FIELDS, params=(_EMAIL,))
     assert _EMAIL in str(exc)
     summary = describe_exception(exc)
-    assert summary == (
-        "DBAPIError orig=Error driver=InvalidTextRepresentationError sqlstate=22P02 constraint=-"
+    assert summary in _data_error_summaries(
+        "driver=InvalidTextRepresentationError sqlstate=22P02 constraint=-"
     )
     _assert_no_raw_values(summary)
 
@@ -149,7 +159,7 @@ def test_asyncpg_argument_encoding_error_is_summarized():
     )
     assert _EMAIL in str(exc)
     summary = describe_exception(exc)
-    assert summary == "DBAPIError orig=Error driver=DataError sqlstate=22000 constraint=-"
+    assert summary in _data_error_summaries("driver=DataError sqlstate=22000 constraint=-")
     _assert_no_raw_values(summary)
 
 
