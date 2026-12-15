@@ -42,6 +42,7 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]" -c constraints.txt
       - name: Check every installed package is pinned
+        shell: bash   # pipefail を有効にし、pip freeze 自体の失敗を見逃さない
         run: |
           # 名前の - _ . は同じものとして比べる（pydantic_core と pydantic-core など）
           tr '_.' '--' < constraints.txt > /tmp/pinned.txt

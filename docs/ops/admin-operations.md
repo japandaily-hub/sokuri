@@ -140,5 +140,5 @@
 CI・本番・クラウドのセッションは `backend/constraints.txt` の版で依存を入れる。勝手には上がらないので、月に一度を目安に、または「依存ライブラリの脆弱性の照合」の [FAILED] が届いたときに、次の手順で上げる。
 
 1. ブランチを切り、Python 3.12 の新しい仮想環境で `cd backend && pip install -e ".[dev]"`（`-c` を付けない＝最新が入る）。
-2. `pip freeze --exclude-editable` の結果で `constraints.txt` の版の行を置き換える（先頭のコメントは残す）。Windows で行った場合は `uvloop` の行が出ないので、元の行を残す。
+2. `pip freeze --exclude-editable` の結果で `constraints.txt` の版の行を置き換える（先頭のコメントは残す）。Linux（クラウドのセッション）で行う。Windows では `uvloop` が出ず、日本語を含むフォルダでは `pip freeze` が失敗する。
 3. PR を出し、CI が通ったらユーザー承認後にマージする。落ちたら、上げた版のうち原因の1つを特定して直すか、その版だけ据え置く。
