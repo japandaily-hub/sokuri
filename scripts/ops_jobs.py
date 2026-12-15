@@ -70,6 +70,10 @@ GITHUB_REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "japandaily-hub/sokuri")
 #: リマインドの毎時実行は backend 内の定期ループ（app/main.py `_run_reminder_loop`）が担っており、
 #: GitHub 側の回数が減っても利用者への通知は欠けない。
 MAX_SCHEDULE_GAP_HOURS = float(os.environ.get("OPS_CRON_MAX_GAP_HOURS", "36"))
+#: この時間以内に終わった（＝再開した）途切れまで遡って見る。再開後の最初の実行は hourly のことが多く、
+#: 「直前の実行から今まで」だけを見ると、その後の daily が途切れを見逃すため。daily の間隔（約 24〜26 時間）
+#: より少し長くし、同じ途切れの再通知はほぼ 1 回に収める。
+SCHEDULE_GAP_LOOKBACK_HOURS = 30.0
 
 #: Brevo のイベント種別のうち「配送されなかった」と判定するもの
 _BREVO_FAILURE_EVENTS = {"hardBounces", "hard_bounce", "blocked", "error", "invalid", "spam"}
@@ -213,7 +217,9 @@ def _check_schedule_gap() -> list[str]:
     GitHub の失敗メールが通知済みで、ここで失敗を数える（または成功だけを数える）と、daily 自身の
     失敗が翌日の判定を悪化させる自己増殖ループになる（INC-2026-09-11-1・INC-2026-12-05-1）。
 
-    限界: スケジュールが完全に止まると daily 自体も起動しないため、検知できるのは再開した時点。
+    取り消し・スキップ（cancelled / skipped）は処理が走っておらず通知も出ないため、起動に数えない。
+
+    限界: スケジュールが完全に止まると daily 自体も起動しないため、検知できるのは再開後の daily。
     """
     if not GITHUB_TOKEN:
         return ["GITHUB_TOKEN が無いため Ops cron の実行履歴を照合できません"]
@@ -229,10 +235,10 @@ def _check_schedule_gap() -> list[str]:
     success = failed = 0
     for run in body.get("workflow_runs", []):
         # 実行中のもの（この daily 自身を含む）は「前回の実行」に数えない
-        if run.get("status") != "completed":
+        if run.get("status") != "completed" or run.get("conclusion") in ("cancelled", "skipped"):
             continue
         try:
-            started = calendar.timegm(time.strptime(run.get("created_at", ""), "%Y-%m-%dT%H:%M:%SZ"))
+            started = calendar.timegm(time.strptime(run.get("created_at") or "", "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError:
             continue
         age = (now - started) / 3600
@@ -245,17 +251,20 @@ def _check_schedule_gap() -> list[str]:
     if not ages:
         print("⏭️ 完了したスケジュール実行の履歴が無いため、途切れの判定は保留")
         return []
-    gap = min(ages)
+    # 新しい順に「今 → 直前の実行 → その前…」と並べ、最近終わった途切れのうち最長のものを見る
+    ages.sort()
+    ends = [0.0, *ages[:-1]]
+    gap = max(start - end for end, start in zip(ends, ages) if end <= SCHEDULE_GAP_LOOKBACK_HOURS)
     stopped = gap > MAX_SCHEDULE_GAP_HOURS
     print(
-        f"{'⚠️' if stopped else '✅'} ops-cron: 前回の実行から {gap:.1f} 時間（上限 {MAX_SCHEDULE_GAP_HOURS:g}）"
+        f"{'⚠️' if stopped else '✅'} ops-cron: 実行の最長の空き {gap:.1f} 時間（上限 {MAX_SCHEDULE_GAP_HOURS:g}）"
         f" / 直近24時間 success={success} failed={failed}"
     )
     if not stopped:
         return []
     return [
         f"Ops cron のスケジュール実行が {gap:.0f} 時間途切れていました（上限 {MAX_SCHEDULE_GAP_HOURS:g} 時間）。"
-        "GitHub の Actions → Ops cron が無効になっていないか確認。"
+        "GitHub の Actions → Ops cron が無効・詰まりになっていないか確認。"
     ]
 
 

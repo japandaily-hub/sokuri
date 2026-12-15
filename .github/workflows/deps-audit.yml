@@ -1,0 +1,54 @@
+name: Dependency audit
+
+# backend/constraints.txt で版を固定したため、脆弱性の修正版が自動では入らない。固定した版に既知の脆弱性が
+# 公表されていないかを週 1 回照合し、[FAILED] / [RECOVERED] を対にして運営へ通知する（正常時は通知しない）。
+# PR の CI には入れない（何も変えていない PR が、脆弱性の公表日に落ちるのを避けるため）。
+# 検知したときの直し方: docs/ops/admin-operations.md「backend の依存の版を上げる」。
+
+on:
+  schedule:
+    - cron: "30 20 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read   # 直前の実行結果（失敗→復旧）を照合するため
+
+concurrency:
+  group: deps-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit pinned versions
+        id: audit
+        run: |
+          pip install --quiet pip-audit
+          pip-audit -r backend/constraints.txt --no-deps --disable-pip
+      - name: Notify failure / recovery
+        if: ${{ always() && steps.audit.outcome != 'skipped' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW_FILE: deps-audit.yml
+          BRANCH: main
+          LABEL: "依存ライブラリの脆弱性の照合（backend/constraints.txt）"
+          RESULT: ${{ steps.audit.outcome == 'success' && 'success' || 'failure' }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          ALERT_EMAILS: ${{ secrets.ALERT_EMAILS }}
+          ALERT_MAIL_FROM: ${{ secrets.ALERT_MAIL_FROM }}
+          ALERT_LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.ALERT_LINE_CHANNEL_ACCESS_TOKEN }}
+          ALERT_LINE_USER_IDS: ${{ secrets.ALERT_LINE_USER_IDS }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: python scripts/run_transition_notify.py

@@ -41,6 +41,15 @@ jobs:
 
       - name: Install dependencies
         run: pip install -e ".[dev]" -c constraints.txt
+      - name: Check every installed package is pinned
+        run: |
+          # 名前の - _ . は同じものとして比べる（pydantic_core と pydantic-core など）
+          tr '_.' '--' < constraints.txt > /tmp/pinned.txt
+          pip freeze --exclude-editable | tr '_.' '--' > /tmp/installed.txt
+          if grep -vixFf /tmp/pinned.txt /tmp/installed.txt; then
+            echo "::error::上のパッケージが backend/constraints.txt に固定されていません"
+            exit 1
+          fi
 
       - name: Run pytest
         # ランナーの既定は UTC のため、tz なしの日時をローカル時刻として解釈してしまう退行

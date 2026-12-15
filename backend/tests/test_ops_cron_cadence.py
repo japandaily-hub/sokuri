@@ -4,7 +4,7 @@
 - INC-2026-09-11-1: 「直近24時間に失敗があった」を要対応に積み、daily の失敗が翌日の失敗を生んだ。
 - INC-2026-12-05-1: 「成功が24時間で3回未満」を要対応にしており、GitHub の間引きで毎日誤報になった。
   daily 自身の失敗は成功に数えられないため、一度落ちると翌日も落ちやすかった。
-判定は「前回の実行（成否を問わない）からの空き時間」だけで行うことを固定する。
+判定は「実行（成否を問わない）どうしの空き時間」だけで行うことを固定する。
 """
 
 from __future__ import annotations
@@ -62,6 +62,36 @@ def test_stopped_schedule_is_detected(github):
     github([myself, _run("success", 40), _run("success", 50)])
     problems = ops_jobs._check_schedule_gap()
     assert len(problems) == 1 and "途切れて" in problems[0]
+
+
+def test_gap_is_detected_even_if_another_run_came_first_after_resuming(github):
+    """再開後の最初の実行が hourly でも、その後の daily が途切れを検知する。"""
+    github([_run("success", h) for h in (12, 84, 90)])
+    problems = ops_jobs._check_schedule_gap()
+    assert len(problems) == 1 and "72 時間" in problems[0]
+
+
+def test_old_gap_is_not_reported_forever(github):
+    """再開から日が経った途切れを毎日通知し続けない。"""
+    github([_run("success", h) for h in (12, 31, 103)])
+    assert ops_jobs._check_schedule_gap() == []
+
+
+@pytest.mark.parametrize(("hours", "expected"), [(35.9, 0), (36.1, 1)])
+def test_threshold_boundary(github, hours, expected):
+    github([_run("success", hours)])
+    assert len(ops_jobs._check_schedule_gap()) == expected
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "skipped"])
+def test_runs_that_did_nothing_are_not_counted(github, conclusion):
+    github([_run(conclusion, 5), _run("success", 40)])
+    assert len(ops_jobs._check_schedule_gap()) == 1
+
+
+def test_broken_timestamp_is_ignored(github):
+    github([{**_run("success", 1), "created_at": None}, _run("success", 5)])
+    assert ops_jobs._check_schedule_gap() == []
 
 
 def test_no_history_is_held(github):

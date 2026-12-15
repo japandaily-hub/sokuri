@@ -34,7 +34,8 @@ Claude / Codex はセッション開始時に本ファイルの「原則」と�
 | 判定ロジックのテスト | 失敗/復旧/正常/cancelled の判定と drift 比較 | `backend/tests/test_alert_transitions.py`・`test_render_drift.py` | pytest（CI） |
 | アラート宛先の照合 | 運営アラート（[CRITICAL]/[RECOVERED]）の宛先に管理者が入っているか。失敗と復旧が別の受信箱に散ると未解決に見える | `ops_jobs.check_alert_recipients` + `backend/tests/test_ops_cron_cadence.py` | 日次 / pytest |
 | Ops cron 途切れ検知 | スケジュール実行が 36 時間を超えて途切れていた（成否を問わず「起動したか」だけを見る。回数・失敗数では判定しない＝誤報と自己増殖ループを防ぐ） | `ops_jobs._check_schedule_gap` + `backend/tests/test_ops_cron_cadence.py` | 日次 / pytest |
-| 依存の版の固定 | CI・本番 Docker・クラウドのセッションが同じ版の一覧（`backend/constraints.txt`）で依存を入れる | `backend/tests/test_dependency_pins.py` | pytest（CI） |
+| 依存の版の固定 | CI・本番 Docker・クラウドのセッションが同じ版の一覧（`backend/constraints.txt`）で依存を入れる。一覧に無いパッケージが入ったら CI が落ちる | `backend/tests/test_dependency_pins.py`・`ci.yml` の「Check every installed package is pinned」 | pytest / CI |
+| 固定した依存の脆弱性 | 固定した版に既知の脆弱性が公表されていないか | `.github/workflows/deps-audit.yml`（pip-audit） | 週次 |
 | 外形監視の HEAD 対応 | `/health` `/readyz` が HEAD を受ける（UptimeRobot は HEAD で叩く。GET 専用だと 405＝Down 誤判定） | `backend/tests/test_main.py` | pytest（CI） |
 | アプリログの出力経路 | 本番（uvicorn の既定のログ設定）で app.* の INFO が捨てられない・lastResort と二重にならない・uvicorn の書式を変えない・start.sh が APP_LOG_LEVEL を渡す | `backend/tests/test_app_logging.py`（別プロセスで uvicorn の Config を作ってから app.main を読み込む） | pytest（CI） |
 | ログの個人情報 | logging 呼び出しへ生のメール・LINE userId・storage_key・電話・住所・人名の項目・口座名義・秘密値（`xxx.email`・`["contact_email"]`・`.get("email")` 等）をマスク関数を通さず渡さない。書式側でも整形時に文中のメール・storage_key・LINE userId をマスクし、制御文字・書式文字をエスケープ（未処理例外のトレースバックにも適用）。失敗時ログ（R2／ローカルディスクの削除失敗・業者申込の保存失敗）の中身も検査 | `backend/tests/test_log_pii_guard.py`・`test_failure_log_privacy.py`・`test_storage_backends.py`・`app/core/app_logging.py` | pytest（CI）／本番の出力時 |
@@ -71,7 +72,7 @@ Claude / Codex はセッション開始時に本ファイルの「原則」と�
 | INC-2026-07-A | 2026-07 | 本番全断（alembic） | `alembic_version` VARCHAR(32) に 46 字のリビジョン ID が入らず毎回ロールバック | env.py で拡幅（f6dd33f） | `/readyz` の alembic_version＝expected_head 照合（外形監視） | closed |
 
 ## 未収束の教訓（ガード化できていないもの）
-- **依存の版を上げる作業は自動化していない（2026-12-16）。** `backend/constraints.txt` で固定したため、セキュリティ修正も自動では入らない。月に一度を目安に `docs/ops/admin-operations.md`「backend の依存の版を上げる」の手順で PR を出す。
+- **依存の版を上げる作業は自動化していない（2026-12-16）。** `backend/constraints.txt` で固定したため、セキュリティ修正も自動では入らない（既知の脆弱性は `deps-audit.yml` が週次で通知）。月に一度を目安に `docs/ops/admin-operations.md`「backend の依存の版を上げる」の手順で PR を出す。
 - **GitHub の実行履歴一覧は反映が遅れる（2026-10-05・INC-2026-10-02-2）。** 復旧判定は「一覧に今回の実行が載るまで待つ」で守った。同じ API を使う `render_sync_check.py`・`ops` 系の遷移判定は未点検。
 - **SQLite の pytest・ローカル E2E は VARCHAR の長さを検査しない**（INC-2026-09-26-1）。`messages.kind` はガード化したが、他の `String(n)` 列に書く値の長さは本番 PostgreSQL で初めて失敗しうる。CI の PG ジョブは同時実行チェックだけで、画面の主要導線（日程・完了・評価）を PG で通していない。
 - **GitHub Actions の schedule はこのリポジトリでは 2〜6 時間間隔でしか起動しない**（2026-09-04〜09-08 実測。`*/5` も `7 * * * *` も同じ）。外形監視は「5 分毎」ではなく「1 日 4〜6 回」しか動いておらず、毎時のリマインド／keep-warm も同様。バックエンド（Render 無料枠）はほぼ常にスリープしている。2026-09-08 に ① UptimeRobot（無料プラン・5 分毎）で `https://sokuri-backend.onrender.com/health` と `https://sokuri.vercel.app/` を監視開始＝keep-warm 兼外部監視（ダウン・復旧は UptimeRobot からメール）。GitHub 側の定期実行は依然 2〜6 時間間隔なので、GitHub 経由の検知・リマインドは「日に数回」の粒度と割り切る。毎時が必須になったら ② 外部 cron から `workflow_dispatch`（PAT を外部に預ける判断が要る）。

@@ -111,7 +111,7 @@
 | ジョブ | 周期 | 何をするか | 失敗時に届く通知 |
 | --- | --- | --- | --- |
 | `hourly` | 毎時 7 分 | `/health` で Render を起こし `POST /admin/jobs/reminders` を1周 | backend が起きない／ジョブが非200 |
-| `daily` | 毎日 03:00 JST | ① `POST /admin/jobs/admin-audit`（ADMIN_EMAILS の全アドレスが登録済み・role=admin・非停止か）② `POST /admin/jobs/contacts/handle-probes`（差出人が `OPS_PROBE_CONTACT_EMAIL` **かつ氏名が「カタヅケ運営（自動確認）」と完全一致・受信7日以内**の未対応行を対応済みへ。同じアドレスでも氏名が違えば実相談として残す）③ `POST /admin/jobs/mail-probe`（運営宛に到達確認メールを送り、Brevo のイベント API で **delivered まで最大5分追跡**。直近20時間以内に試行済みなら送らない）④ Brevo の直近1日集計でバウンス・ブロック・エラーが 0 件か ⑤ **Ops cron のスケジュール実行が36時間を超えて途切れていないか**（GitHub API で前回の実行からの空き時間を見る。成否や回数では判定しない） | ①不整合（アプリ側からも critical アラート）②なし ③配送未確認・失敗 ④配送不能あり ⑤36時間を超える途切れ |
+| `daily` | 毎日 03:00 JST | ① `POST /admin/jobs/admin-audit`（ADMIN_EMAILS の全アドレスが登録済み・role=admin・非停止か）② `POST /admin/jobs/contacts/handle-probes`（差出人が `OPS_PROBE_CONTACT_EMAIL` **かつ氏名が「カタヅケ運営（自動確認）」と完全一致・受信7日以内**の未対応行を対応済みへ。同じアドレスでも氏名が違えば実相談として残す）③ `POST /admin/jobs/mail-probe`（運営宛に到達確認メールを送り、Brevo のイベント API で **delivered まで最大5分追跡**。直近20時間以内に試行済みなら送らない）④ Brevo の直近1日集計でバウンス・ブロック・エラーが 0 件か ⑤ **Ops cron のスケジュール実行が36時間を超えて途切れていないか**（GitHub API で実行どうしの空き時間を見る。成否や回数では判定しない） | ①不整合（アプリ側からも critical アラート）②なし ③配送未確認・失敗 ④配送不能あり ⑤36時間を超える途切れ |
 | `key-check` | 毎週月曜 04:00 JST | backend の `POST /admin/jobs/key-fingerprint`（鍵の SHA-256 のみ返す）と GitHub Secrets の控え `APP_ENCRYPTION_KEY_ESCROW` の SHA-256 を照合（値も指紋も出力しない・Render API キー不要） | 控え未登録／不一致／本番が空 |
 | `key-restore` | 手動のみ | `/readyz` が `encryption_key` 未設定を報告し、**かつ Render の値が空のときだけ**控えを書き戻して再デプロイ。設定済みの鍵を上書きする経路はワークフローに無い（別の鍵で上書きすると保存済みデータが復号不能になるため） | 復元を実行したときに通知（成功でも届く） |
 
@@ -137,7 +137,7 @@
 
 ## backend の依存の版を上げる
 
-CI・本番・クラウドのセッションは `backend/constraints.txt` の版で依存を入れる。勝手には上がらないので、月に一度を目安に次の手順で上げる。
+CI・本番・クラウドのセッションは `backend/constraints.txt` の版で依存を入れる。勝手には上がらないので、月に一度を目安に、または「依存ライブラリの脆弱性の照合」の [FAILED] が届いたときに、次の手順で上げる。
 
 1. ブランチを切り、Python 3.12 の新しい仮想環境で `cd backend && pip install -e ".[dev]"`（`-c` を付けない＝最新が入る）。
 2. `pip freeze --exclude-editable` の結果で `constraints.txt` の版の行を置き換える（先頭のコメントは残す）。Windows で行った場合は `uvloop` の行が出ないので、元の行を残す。
