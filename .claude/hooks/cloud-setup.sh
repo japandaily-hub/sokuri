@@ -4,7 +4,7 @@
 #
 # - 手元の PC（CLAUDE_CODE_REMOTE が true でない）では何もしない。
 # - 失敗してもセッションは止めない（常に exit 0）。何が失敗したかは標準出力に残す。
-# - 手順の正本は .github/workflows/ci.yml（backend: pip install -e ".[dev]" / web: npm ci）。
+# - 手順の正本は .github/workflows/ci.yml（backend: pip install -e ".[dev]" -c constraints.txt / web: npm ci）。
 
 set -u
 
@@ -30,7 +30,7 @@ run_step() {
 
 # backend: CI と同じく Python 3.12 前提。python3 が無ければ飛ばす。
 if command -v python3 >/dev/null 2>&1; then
-  run_step backend backend python3 -m pip install -q -e ".[dev]"
+  run_step backend backend python3 -m pip install -q -e ".[dev]" -c constraints.txt
 else
   summary+=("backend: python3 が見つからないため省略")
 fi

@@ -12,11 +12,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy project metadata + source（pyproject の packages=["app"] 解決に app/ が必要）
-COPY pyproject.toml ./
+COPY pyproject.toml constraints.txt ./
 COPY app ./app
 
-# Install production deps only (no [dev])
-RUN pip install --no-cache-dir .
+# Install production deps only (no [dev])。版は constraints.txt で CI と同じものに固定する
+RUN pip install --no-cache-dir . -c constraints.txt
 
 # Copy remaining application files
 COPY alembic ./alembic

@@ -35,10 +35,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: backend/pyproject.toml
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/constraints.txt
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c constraints.txt
 
       - name: Run pytest
         # ランナーの既定は UTC のため、tz なしの日時をローカル時刻として解釈してしまう退行
@@ -85,10 +87,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: backend/pyproject.toml
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/constraints.txt
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c constraints.txt
 
       # 初回は alembic_version が VARCHAR(32) で作られ 0008 で失敗する仕様（env.py が
       # 次回起動時に拡幅する）ため、2回流す。2回目で head に到達しなければ失敗。
