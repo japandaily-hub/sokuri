@@ -1425,7 +1425,7 @@ async def test_dispatch_and_tally_unknown_outcome_is_not_counted_as_delivered() 
 
     security review Low-1: delivered 扱いにすると「例外もなく黙って不達」という
     本件と同種の盲点を、実装バグ経由で再生産してしまう。unknown カウンタへ分離
-    されることを直接固定する（誤アラート防止のため failed にも計上しない）。
+    されることを直接固定する（届かなかった証拠は無いため failed にも計上しない）。
     """
     tally = ReminderDispatchTally()
 

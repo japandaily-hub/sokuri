@@ -15,6 +15,7 @@ patch する境界は外部 HTTP 呼び出しの直前 ``line_notify.push_*`` / 
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from typing import Awaitable, Callable
 from unittest.mock import AsyncMock
@@ -330,3 +331,90 @@ async def test_all_opted_out_round_does_not_raise_false_alarm(
 
     await reminders.run_reminders(None)  # type: ignore[arg-type]
     assert keys == expected_keys
+
+
+def _capture_alerts(monkeypatch: pytest.MonkeyPatch, *, active: bool = False) -> list[tuple[str, str]]:
+    """運営アラートの発報・復旧を (key, 本文) で記録する。"""
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        reminders.alerts, "send_alert", lambda _title, body, *, key, **_k: sent.append((key, body))
+    )
+    monkeypatch.setattr(
+        reminders.alerts, "resolve_alert", lambda key, _t, body: sent.append((f"resolve:{key}", body))
+    )
+    monkeypatch.setattr(reminders.alerts, "is_active", lambda _key: active)
+    monkeypatch.setattr(reminders.alerts, "fire_and_forget", lambda _coro: None)
+    return sent
+
+
+@pytest.mark.parametrize("error", [RuntimeError("db down"), asyncio.CancelledError()])
+async def test_failures_are_reported_even_if_a_later_phase_aborts(
+    monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    """後続の種別が例外・停止で抜けても、届かなかった分と未送信の分を知らせる（再送されないため）。"""
+    sent = _capture_alerts(monkeypatch, active=True)
+
+    async def _overdue(_session: object, _now: object, tally: reminders.ReminderDispatchTally) -> int:
+        tally.unsent = 2
+        await reminders._dispatch_and_tally(tally, AsyncMock(return_value=FAILED), context="txn=1")
+        await reminders._dispatch_and_tally(tally, AsyncMock(return_value=DELIVERED), context="txn=2")
+        return 1
+
+    async def _no_bid(_session: object, _now: object, tally: reminders.ReminderDispatchTally) -> int:
+        tally.unsent = 3  # 確保した直後に落ちた状態
+        raise error
+
+    monkeypatch.setattr(reminders, "_run_overdue_visit_reminders", _overdue)
+    monkeypatch.setattr(reminders, "_run_no_bid_reminders", _no_bid)
+
+    with pytest.raises(type(error)):
+        await reminders.run_reminders(None)  # type: ignore[arg-type]
+
+    assert [key for key, _ in sent] == ["reminder_dispatch_failed"]
+    assert "2 件中 1 件が届いていません" in sent[0][1]
+    assert "3 件が未送信" in sent[0][1]
+    assert "overdue=1 no_bid=3 bids_pending=0" in sent[0][1]
+
+
+async def test_aborted_round_without_losses_neither_alerts_nor_resolves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = _capture_alerts(monkeypatch, active=True)
+    monkeypatch.setattr(
+        reminders, "_run_overdue_visit_reminders", AsyncMock(side_effect=RuntimeError("db down"))
+    )
+    with pytest.raises(RuntimeError):
+        await reminders.run_reminders(None)  # type: ignore[arg-type]
+    assert sent == []
+
+
+async def test_unknown_outcome_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """戻り値の型が壊れた退行でも「黙った不達」にしない。"""
+    sent = _capture_alerts(monkeypatch)
+
+    async def _round(_session: object, _now: object, tally: reminders.ReminderDispatchTally) -> int:
+        await reminders._dispatch_and_tally(tally, AsyncMock(return_value=None), context="txn=1")
+        return 1
+
+    monkeypatch.setattr(reminders, "_run_overdue_visit_reminders", _round)
+    monkeypatch.setattr(reminders, "_run_no_bid_reminders", AsyncMock(return_value=0))
+    monkeypatch.setattr(reminders, "_run_bids_pending_reminders", AsyncMock(return_value=0))
+    await reminders.run_reminders(None)  # type: ignore[arg-type]
+    assert [key for key, _ in sent] == ["reminder_dispatch_failed"]
+    assert "1 件は送信結果を判定できませんでした" in sent[0][1]
+
+
+@pytest.mark.parametrize(
+    ("line_ok", "mail_ok", "expected"),
+    [(True, True, DELIVERED), (True, False, DELIVERED), (False, True, DELIVERED), (False, False, FAILED)],
+)
+async def test_password_changed_always_tries_both_channels(
+    monkeypatch: pytest.MonkeyPatch, line_ok: bool, mail_ok: bool, expected: DispatchOutcome
+) -> None:
+    """不正な再設定に気付けるよう、LINE が成功してもメールを必ず送る。"""
+    push, send = AsyncMock(return_value=line_ok), AsyncMock(return_value=mail_ok)
+    monkeypatch.setattr("app.services.line_notify.push_password_changed", push)
+    monkeypatch.setattr("app.services.notify.send_password_changed", send)
+    assert await notify_dispatch.dispatch_password_changed("U1", _REAL_EMAIL) == expected
+    push.assert_awaited_once()
+    send.assert_awaited_once()

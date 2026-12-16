@@ -123,9 +123,11 @@ class ReminderDispatchTally:
     opted_out: int = 0
     #: DispatchOutcome のいずれにも一致しない戻り値（実装バグ・想定外のモック等）。
     #: security review Low-1: delivered へ黙って倒すと「黙った不達」の再発になるため
-    #: 独立カウンタで分離し、ログにだけ残す（誤アラート防止のため運営アラートの
-    #: 発報条件には含めない）。
+    #: 独立カウンタで分離する。届いたか分からない状態なので、運営アラートの対象にする。
     unknown: int = 0
+    #: 確保（マーカー確定）済みで、まだ送信を終えていない件数。正常に終われば必ず 0 になり、
+    #: 残っていれば「処理が途中で止まり、再送もされない通知」を意味する。
+    unsent: int = 0
     #: FAILED になった呼び出しの context を先頭から最大 _ALERT_FAILURE_SAMPLES 件保持する。
     failure_contexts: list[str] = field(default_factory=list)
 
@@ -174,10 +176,12 @@ async def _run_overdue_visit_reminders(
         .all()
     )
     await session.commit()
+    tally.unsent = len(claimed_ids)
     if not claimed_ids:
         return 0
 
     targets = await _load_overdue_targets(session, claimed_ids)
+    tally.unsent = len(targets)
     for line_user_id, email, transaction_id, recipient_party in targets:
         await _dispatch_and_tally(
             tally,
@@ -280,10 +284,12 @@ async def _run_no_bid_reminders(
         .all()
     )
     await session.commit()
+    tally.unsent = len(claimed_ids)
     if not claimed_ids:
         return 0
 
     targets = await _load_case_owner_targets(session, claimed_ids)
+    tally.unsent = len(targets)
     for line_user_id, email, case_id, email_notify_opt_in in targets:
         await _dispatch_and_tally(
             tally,
@@ -396,10 +402,12 @@ async def _run_bids_pending_reminders(
         .all()
     )
     await session.commit()
+    tally.unsent = len(claimed_ids)
     if not claimed_ids:
         return 0
 
     targets = await _load_case_owner_targets(session, claimed_ids)
+    tally.unsent = len(targets)
     for line_user_id, email, case_id, email_notify_opt_in in targets:
         await _dispatch_and_tally(
             tally,
@@ -440,11 +448,13 @@ async def _dispatch_and_tally(
             describe_exception(exc),
             exc_info=True,
         )
+        tally.unsent = max(0, tally.unsent - 1)
         tally.failed += 1
         if len(tally.failure_contexts) < _ALERT_FAILURE_SAMPLES:
             tally.failure_contexts.append(context)
         return
 
+    tally.unsent = max(0, tally.unsent - 1)
     if outcome == FAILED:
         tally.failed += 1
         logger.error(
@@ -461,8 +471,8 @@ async def _dispatch_and_tally(
     elif outcome == DELIVERED:
         tally.delivered += 1
     else:
-        # DispatchOutcome のいずれにも一致しない想定外の戻り値（実装バグの可能性）。誤アラート
-        # 防止のため failed 扱いにはしないが、delivered として黙って倒すと
+        # DispatchOutcome のいずれにも一致しない想定外の戻り値（実装バグの可能性）。届かなかった
+        # 証拠は無いため failed とは分けるが、delivered として黙って倒すと
         # 「例外もなく黙って不達」という本件と同種の盲点を再生産するため、
         # 独立カウンタに分離した上で warning ログに残す（security review Low-1）。
         tally.unknown += 1
@@ -494,11 +504,110 @@ def _is_reachable_user(user: User) -> bool:
     return not user.is_suspended and user.deleted_at is None
 
 
+def _report_dispatch_result(
+    tallies: dict[str, ReminderDispatchTally], *, claimed_at: datetime, completed: bool
+) -> None:
+    """集計した配送結果を運営へ知らせる（1周につき最大1本。失敗と復旧は対で送る）。
+
+    Args:
+        tallies: 種別名 → 集計。
+        claimed_at: この周のマーカー時刻（未送信の行を DB で特定する手掛かりとして本文に載せる）。
+        completed: 3種別とも最後まで処理できたか。途中で例外・停止が起きた周は、復旧や
+            「全件 unreachable」の判断材料が揃わないため、届いていない通知の報告だけを行う。
+    """
+    attempted = sum(t.attempted for t in tallies.values())
+    delivered = sum(t.delivered for t in tallies.values())
+    failed = sum(t.failed for t in tallies.values())
+    unknown = sum(t.unknown for t in tallies.values())
+    unsent = sum(t.unsent for t in tallies.values())
+    opted_out = sum(t.opted_out for t in tallies.values())
+
+    if failed + unknown + unsent > 0:
+        by_kind = " ".join(
+            f"{kind}={t.failed + t.unknown + t.unsent}" for kind, t in tallies.items()
+        )
+        samples = [context for t in tallies.values() for context in t.failure_contexts]
+        samples = samples[:_ALERT_FAILURE_SAMPLES]
+        # 停止処理の途中（再デプロイ等）ではアラートの送信が間に合わないことがあるため、ログにも残す。
+        logger.error(
+            "reminders: 届いていない通知があります（再送しない） - failed=%s unknown=%s unsent=%s "
+            "claimed_at=%s",
+            failed,
+            unknown,
+            unsent,
+            claimed_at.isoformat(),
+        )
+        details = [f"掘り起こし通知 {attempted} 件中 {failed} 件が届いていません。"]
+        if unknown:
+            details.append(f"ほかに {unknown} 件は送信結果を判定できませんでした（実装の不具合の可能性）。")
+        if unsent:
+            details.append(
+                f"処理が途中で止まったため、ほかに {unsent} 件が未送信です"
+                f"（送信済みの印の時刻: {claimed_at.isoformat()}）。"
+            )
+        details.append(f"内訳: {by_kind}。")
+        details.append(
+            "マーカー確定済みのため再送されません（再送は DB 列を NULL に戻して行います。"
+            "訪問日超過は依頼者・業者の双方へ再送されるため、片方だけの失敗なら個別に連絡してください）。"
+        )
+        if samples:
+            details.append(f"失敗対象（先頭{len(samples)}件）: {'; '.join(samples)}")
+        alerts.fire_and_forget(
+            alerts.send_alert(
+                "リマインド通知の送信に失敗しました",
+                "".join(details),
+                severity="warning",
+                key="reminder_dispatch_failed",
+            )
+        )
+        return
+    if not completed:
+        return
+
+    # 全件 unreachable（= 誰にも通知経路が無く0件送信）は failed==0 のまま沈黙しうるため、
+    # 系統障害として別キーで検知する（security review Low-3）。受信を止めている利用者は
+    # 「経路が無い」わけではないため母数から除く。
+    target_total = attempted - opted_out
+    if delivered == 0 and target_total >= _ALL_UNREACHABLE_MIN_ATTEMPTED:
+        alerts.fire_and_forget(
+            alerts.send_alert(
+                "リマインド通知が全件、送信経路なしでスキップされました",
+                f"掘り起こし対象 {target_total} 件が全て LINE 未連携・仮メール等により"
+                "送信対象外（0件送信）でした。通常は一部の宛先だけがこの状態になるため、"
+                "LINE連携判定やメール判定のデータ不整合が起きていないか確認してください。",
+                severity="warning",
+                key="reminder_all_unreachable",
+            )
+        )
+        return
+    if delivered == 0:
+        return  # 1件も届いていない周は、復旧した証拠が無いため復旧通知を出さない
+    if alerts.is_active("reminder_dispatch_failed"):
+        alerts.fire_and_forget(
+            alerts.resolve_alert(
+                "reminder_dispatch_failed",
+                "リマインド通知の送信が復旧しました",
+                f"直近の実行で {delivered} 件のリマインド通知が正常に届きました。"
+                "失敗していた間の通知は再送されません。",
+            )
+        )
+    if alerts.is_active("reminder_all_unreachable"):
+        alerts.fire_and_forget(
+            alerts.resolve_alert(
+                "reminder_all_unreachable",
+                "リマインド通知の送信経路が復旧しました",
+                f"直近の実行で {delivered} 件のリマインド通知が正常に届きました。",
+            )
+        )
+
+
 async def run_reminders(session: AsyncSession) -> dict[str, int]:
     """リマインドを1周実行し、送信した件数を返す。
 
     確保件数（overdue/no_bid/bids_pending）とは別に、実際の配送結果を集計し、
     1周につき最大1本の運営アラートへ集約する（種別ごとに個別発報しない）。
+    途中で例外・停止が起きても、そこまでに届かなかった分は必ず報告する
+    （マーカーは確定済みで次周に再送されないため、報告しないと黙った不達になる）。
 
     Returns:
         ``{"overdue": n, "no_bid": n, "bids_pending": n, "undelivered": m, "unreachable": k}``。
@@ -507,99 +616,38 @@ async def run_reminders(session: AsyncSession) -> dict[str, int]:
         合計）、k（unreachable）は試行できる宛先が無かった件数（skipped の合計）。
     """
     now = datetime.now(timezone.utc)
-    overdue_tally = ReminderDispatchTally()
-    no_bid_tally = ReminderDispatchTally()
-    bids_pending_tally = ReminderDispatchTally()
+    tallies = {
+        "overdue": ReminderDispatchTally(),
+        "no_bid": ReminderDispatchTally(),
+        "bids_pending": ReminderDispatchTally(),
+    }
+    completed = False
+    try:
+        overdue = await _run_overdue_visit_reminders(session, now, tallies["overdue"])
+        no_bid = await _run_no_bid_reminders(session, now, tallies["no_bid"])
+        bids_pending = await _run_bids_pending_reminders(session, now, tallies["bids_pending"])
+        completed = True
+    finally:
+        _report_dispatch_result(tallies, claimed_at=now, completed=completed)
 
-    overdue = await _run_overdue_visit_reminders(session, now, overdue_tally)
-    no_bid = await _run_no_bid_reminders(session, now, no_bid_tally)
-    bids_pending = await _run_bids_pending_reminders(session, now, bids_pending_tally)
-
-    attempted_total = (
-        overdue_tally.attempted + no_bid_tally.attempted + bids_pending_tally.attempted
-    )
-    delivered_total = (
-        overdue_tally.delivered + no_bid_tally.delivered + bids_pending_tally.delivered
-    )
-    failed_total = overdue_tally.failed + no_bid_tally.failed + bids_pending_tally.failed
-    skipped_total = overdue_tally.skipped + no_bid_tally.skipped + bids_pending_tally.skipped
-    opted_out_total = (
-        overdue_tally.opted_out + no_bid_tally.opted_out + bids_pending_tally.opted_out
-    )
-    unknown_total = overdue_tally.unknown + no_bid_tally.unknown + bids_pending_tally.unknown
-
-    # 全件 unreachable（= 誰にも通知経路が無く0件送信）は failed_total==0 のまま
-    # 沈黙しうるため、系統障害として別キーで検知する（security review Low-3）。
-    is_systemic_unreachable = (
-        failed_total == 0
-        and unknown_total == 0
-        and delivered_total == 0
-        # 受信を止めている利用者は「経路が無い」わけではないため母数から除く
-        and attempted_total - opted_out_total >= _ALL_UNREACHABLE_MIN_ATTEMPTED
-    )
-
-    if failed_total > 0:
-        failure_samples = (
-            overdue_tally.failure_contexts
-            + no_bid_tally.failure_contexts
-            + bids_pending_tally.failure_contexts
-        )[:_ALERT_FAILURE_SAMPLES]
-        alerts.fire_and_forget(
-            alerts.send_alert(
-                "リマインド通知の送信に失敗しました",
-                f"掘り起こし通知 {attempted_total} 件中 {failed_total} 件が届いていません。"
-                f"内訳: overdue={overdue_tally.failed} no_bid={no_bid_tally.failed} "
-                f"bids_pending={bids_pending_tally.failed}。"
-                "マーカー確定済みのため再送されません（再送は DB 列を NULL に戻して行います）。"
-                f"失敗対象（先頭{len(failure_samples)}件）: {'; '.join(failure_samples)}",
-                severity="warning",
-                key="reminder_dispatch_failed",
-            )
-        )
-    elif is_systemic_unreachable:
-        alerts.fire_and_forget(
-            alerts.send_alert(
-                "リマインド通知が全件、送信経路なしでスキップされました",
-                f"掘り起こし対象 {skipped_total} 件が全て LINE 未連携・仮メール等により"
-                "送信対象外（0件送信）でした。通常は一部の宛先だけがこの状態になるため、"
-                "LINE連携判定やメール判定のデータ不整合が起きていないか確認してください。",
-                severity="warning",
-                key="reminder_all_unreachable",
-            )
-        )
-    else:
-        if delivered_total > 0 and alerts.is_active("reminder_dispatch_failed"):
-            alerts.fire_and_forget(
-                alerts.resolve_alert(
-                    "reminder_dispatch_failed",
-                    "リマインド通知の送信が復旧しました",
-                    f"直近の実行で {delivered_total} 件のリマインド通知が正常に届きました。"
-                    "失敗していた間の通知は再送されません。",
-                )
-            )
-        if delivered_total > 0 and alerts.is_active("reminder_all_unreachable"):
-            alerts.fire_and_forget(
-                alerts.resolve_alert(
-                    "reminder_all_unreachable",
-                    "リマインド通知の送信経路が復旧しました",
-                    f"直近の実行で {delivered_total} 件のリマインド通知が正常に届きました。",
-                )
-            )
-
+    undelivered = sum(t.failed for t in tallies.values())
+    unreachable = sum(t.skipped for t in tallies.values())
     logger.info(
-        "reminders: 実行完了 - overdue=%s no_bid=%s bids_pending=%s undelivered=%s "
-        "unreachable=%s unknown=%s",
+        "reminders: 実行完了 - overdue=%s no_bid=%s bids_pending=%s delivered=%s undelivered=%s "
+        "unreachable=%s opted_out=%s unknown=%s",
         overdue,
         no_bid,
         bids_pending,
-        failed_total,
-        skipped_total,
-        unknown_total,
+        sum(t.delivered for t in tallies.values()),
+        undelivered,
+        unreachable,
+        sum(t.opted_out for t in tallies.values()),
+        sum(t.unknown for t in tallies.values()),
     )
     return {
         "overdue": overdue,
         "no_bid": no_bid,
         "bids_pending": bids_pending,
-        "undelivered": failed_total,
-        "unreachable": skipped_total,
+        "undelivered": undelivered,
+        "unreachable": unreachable,
     }

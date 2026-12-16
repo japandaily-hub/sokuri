@@ -135,8 +135,9 @@ async def _run_reminder_loop(settings: Settings) -> None:
             alerts.fire_and_forget(
                 alerts.send_alert(
                     "リマインド定期処理が失敗しました",
-                    "訪問日超過・入札ゼロ放置・入札未決定のリマインドが1周分スキップされました。"
-                    f"次の周期で自動再試行します。直近のエラー: {describe_exception(exc)}",
+                    "訪問日超過・入札ゼロ放置・入札未決定のリマインドが途中で止まりました。"
+                    "未処理の分は次の周期で自動的に処理します（送信済みの印が付いた分は再送されず、"
+                    f"届いていない件数は別のアラートで知らせます）。直近のエラー: {describe_exception(exc)}",
                     severity="warning",
                     key="reminders_loop_failed",
                 )
