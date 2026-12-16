@@ -1,6 +1,6 @@
 # 障害台帳と再発防止の仕組み（学習する運用）
 
-更新: 2026-10-05。**障害対応は「直った」では終わらない。この台帳に1行足し、教訓をガード（自動検査）に変えて初めて完了。**
+更新: 2026-12-16。**障害対応は「直った」では終わらない。この台帳に1行足し、教訓をガード（自動検査）に変えて初めて完了。**
 Claude / Codex はセッション開始時に本ファイルの「原則」と「未収束の教訓」を読む（`AGENTS.md` 参照）。
 
 ## 原則（すべての障害対応の完了条件）
@@ -33,7 +33,9 @@ Claude / Codex はセッション開始時に本ファイルの「原則」と�
 | 通知の対ガード（メタ） | 失敗を通知する経路・スクリプトに復旧側が無ければ CI が落ちる | `backend/tests/test_alert_pairing.py` | pytest（CI） |
 | 判定ロジックのテスト | 失敗/復旧/正常/cancelled の判定と drift 比較 | `backend/tests/test_alert_transitions.py`・`test_render_drift.py` | pytest（CI） |
 | アラート宛先の照合 | 運営アラート（[CRITICAL]/[RECOVERED]）の宛先に管理者が入っているか。失敗と復旧が別の受信箱に散ると未解決に見える | `ops_jobs.check_alert_recipients` + `backend/tests/test_ops_cron_cadence.py` | 日次 / pytest |
-| Ops cron 欠測検知 | スケジュール実行の成功が24時間で下限未満（＝止まっている）。過去の失敗回数は積まない＝自己増殖ループにしない | `ops_jobs.py` daily ⑤ + `backend/tests/test_ops_cron_cadence.py` | 日次 / pytest |
+| Ops cron 途切れ検知 | スケジュール実行が 36 時間を超えて途切れていた（成否を問わず「起動したか」だけを見る。回数・失敗数では判定しない＝誤報と自己増殖ループを防ぐ） | `ops_jobs._check_schedule_gap` + `backend/tests/test_ops_cron_cadence.py` | 日次 / pytest |
+| 依存の版の固定 | CI・本番 Docker・クラウドのセッションが同じ版の一覧（`backend/constraints.txt`）で依存を入れる。一覧に無いパッケージが入ったら CI が落ちる | `backend/tests/test_dependency_pins.py`・`ci.yml` の「Check every installed package is pinned」 | pytest / CI |
+| 固定した依存の脆弱性 | 固定した版に既知の脆弱性が公表されていないか | `.github/workflows/deps-audit.yml`（pip-audit） | 週次 |
 | 外形監視の HEAD 対応 | `/health` `/readyz` が HEAD を受ける（UptimeRobot は HEAD で叩く。GET 専用だと 405＝Down 誤判定） | `backend/tests/test_main.py` | pytest（CI） |
 | アプリログの出力経路 | 本番（uvicorn の既定のログ設定）で app.* の INFO が捨てられない・lastResort と二重にならない・uvicorn の書式を変えない・start.sh が APP_LOG_LEVEL を渡す | `backend/tests/test_app_logging.py`（別プロセスで uvicorn の Config を作ってから app.main を読み込む） | pytest（CI） |
 | ログの個人情報 | logging 呼び出しへ生のメール・LINE userId・storage_key・電話・住所・人名の項目・口座名義・秘密値（`xxx.email`・`["contact_email"]`・`.get("email")` 等）をマスク関数を通さず渡さない。書式側でも整形時に文中のメール・storage_key・LINE userId をマスクし、制御文字・書式文字をエスケープ（未処理例外のトレースバックにも適用）。失敗時ログ（R2／ローカルディスクの削除失敗・業者申込の保存失敗）の中身も検査 | `backend/tests/test_log_pii_guard.py`・`test_failure_log_privacy.py`・`test_storage_backends.py`・`app/core/app_logging.py` | pytest（CI）／本番の出力時 |
@@ -45,6 +47,9 @@ Claude / Codex はセッション開始時に本ファイルの「原則」と�
 
 | ID | 日付 | 通知元 / 症状 | 根本原因 | 対処 | 再発防止ガード | 状態 |
 |---|---|---|---|---|---|---|
+| INC-2026-12-14-1 | 2026-12-14 | GitHub「PR run failed: CI」（PR #11・文書だけの変更。backend の pytest 2 件） | INC-2026-10-02-1 の再発。依存の版を固定しておらず SQLAlchemy 2.1.10 が入り、DB 例外の型名が変わった。前回は「未収束の教訓」に書いただけでガードにしていなかった | 54fd61d でテストを両方の版に対応。12-16 に `backend/constraints.txt` で版を固定（CI・本番 Docker・クラウド共通） | `backend/tests/test_dependency_pins.py` | open（本番反映後に closed） |
+| INC-2026-12-12-1 | 2026-12-12 | UptimeRobot「Monitor is DOWN: カタヅケ API (backend)」17:06〜18:22 JST（76 分・HTTP 503） | **原因は未確定。** Render のログでは 17:04:45 JST にプロセスが正常終了（Shutting down）し、18:19:31 JST まで起動の記録が無い。アプリのエラー・デプロイ・OOM の記録は無く、無料枠（free）のインスタンスが Render 側で止められ再起動されなかったと推定。5 分毎の監視アクセスでは起きなかった | 18:19 JST に自然復帰（同時刻に Ops cron の daily が /health を叩いている） | なし。無料枠では防げない。有料プラン（常時起動）への変更はユーザー判断 | open |
+| INC-2026-12-05-1 | 2026-12-05〜12-15 | GitHub「Run failed: Ops cron」＋ LINE／メール「日次ジョブで要対応の項目」（12-05・08・10・11・12・13・14・15 の 8 回） | **誤報。** 要対応の中身は「直近24時間の成功が 1〜2 回（下限 3）」だけで、メール到達・管理者照合・Brevo はすべて正常。GitHub の schedule の起動が 1 日 2〜4 回まで減り、下限 3 が実態に合わなくなった。さらに daily 自身の失敗は成功に数えられず、翌日の判定を悪化させていた（INC-2026-09-11-1 と同じ型の残り） | 回数ではなく「前回の実行からの空き時間（上限 36 時間）」で判定するよう変更。09-09〜12-15 の 497 回の実測で最長の空きは 26.4 時間。リマインドは backend 内の定期ループが 1 日 23〜24 回動いていることを Render のログ（12-09〜12-15）で確認済みで、利用者への影響なし | `backend/tests/test_ops_cron_cadence.py` | open（本番反映後に closed） |
 | INC-2026-12-01-1 | 2026-12-01〜12-04 | 本番の backend・DB が停止（/health・/readyz が Render の「Service Suspended」の HTML を返す）。2026-12-04 のフロント反映（3cf8d3c）後のデプロイ確認で発見 | **Render の支払い未払いによる停止**（Render API: sokuri-backend `suspenders=[billing]`・sokuri-db `status=suspended`、どちらも 2026-12-01 00:37 UTC）。コード・設定の不具合ではない | ユーザーが未払いを支払い（12-04）→ 両方の停止が解除。API での `resume` は、支払い理由の停止だと backend は 400「only services suspended by a user can be resumed」、DB は 202 を返すが状態は変わらない＝支払いの反映が先。復旧後の実測: /health ok commit=d63f40c（backend の最新コミット。3cf8d3c は web のみ）・/readyz ready・db ok・alembic 0049＝expected_head。[RECOVERED] を `notify()` で email＋line に送信 | 外形監視（UptimeRobot・uptime_check）が DOWN を拾う経路は既存。停止中の通知を運営が受け取ったかは未確認。未収束: 支払い失敗の事前検知（カードの期限・請求失敗メール）は Render 側の通知しかなく、Claude からは課金情報を読めない＝運営の作業 | closed（2026-12-04 復旧通知送信） |
 | INC-2026-11-10-1 | 2026-11-10 | GitHub「Run failed: Ops cron」（daily・run 42735542304・b730278）＋ LINE／メール「日次ジョブで要対応の項目」 | **GitHub のスケジュール遅延（コード・本番の不具合ではない）。** 18:00 UTC 予定の daily が 7 時間遅れて 01:24 UTC に起動し、11/9 の毎時実行も 06:10→17:24→翌 01:24 と間隔が空いたため、直近24時間の schedule 成功が 2 回で下限 3 を割った。ワークフローは active のまま、admin-audit・メール到達プローブ・Brevo 集計はすべて正常 | daily を手動実行（run 42748238419・03:15 UTC）→ `ops-cron(24h): success=4`・`daily: all clear`・`recovered: notified=['email','line']`。[RECOVERED] メールの受信を Gmail で確認 | 既存の欠測検知（`backend/tests/test_ops_cron_cadence.py`）がそのまま機能した。下限 3 は据え置き（GitHub 遅延の実測は 4〜6 回/日で、今回が初の割り込み。再発が続くなら下限の見直しか外部 cron を検討） | closed（2026-11-10 12:15 JST 復旧通知送信） |
 | INC-2026-10-06-1 | 2026-10-06 | GitHub「Run failed: CI」＋ [FAILED]（段④ c86d369 の web ジョブ。単体テスト2件） | 段階反映（マイグレーション先行の5段）の**中間段階の CI が、web 側の「版数・コード名が backend のソースと一致する」テストで落ちた**。段④の時点では backend に同意必須化の定数がまだ無かった（段⑤で入る）。本番のデプロイ自体は成功し、利用者への影響なし | 段⑤（12205ba）で backend を出して解消。[RECOVERED] は自動でメール＋LINEに送信された（3ef615a の履歴の取り直しが効いた） | 段階反映では「他段のソースを読む検査」が中間段階で必ず赤くなる点を、手順書に追記（admin-operations.md の反映順）。検査は残す（版数の食い違い防止が目的） | closed |
@@ -67,7 +72,7 @@ Claude / Codex はセッション開始時に本ファイルの「原則」と�
 | INC-2026-07-A | 2026-07 | 本番全断（alembic） | `alembic_version` VARCHAR(32) に 46 字のリビジョン ID が入らず毎回ロールバック | env.py で拡幅（f6dd33f） | `/readyz` の alembic_version＝expected_head 照合（外形監視） | closed |
 
 ## 未収束の教訓（ガード化できていないもの）
-- **依存が版固定されていない（2026-10-02・INC-2026-10-02-1）。** CI・本番とも `pip install .` で最新を入れるため、ローカルで通っても CI/本番で落ちる・挙動が変わる。lock ファイル（`uv lock` 等）＋更新は PR で CI を通す運用が必要。当面は push 前に新旧両版で全件を回す。
+- **依存の版を上げる作業は自動化していない（2026-12-16）。** `backend/constraints.txt` で固定したため、セキュリティ修正も自動では入らない（既知の脆弱性は `deps-audit.yml` が週次で通知）。月に一度を目安に `docs/ops/admin-operations.md`「backend の依存の版を上げる」の手順で PR を出す。
 - **GitHub の実行履歴一覧は反映が遅れる（2026-10-05・INC-2026-10-02-2）。** 復旧判定は「一覧に今回の実行が載るまで待つ」で守った。同じ API を使う `render_sync_check.py`・`ops` 系の遷移判定は未点検。
 - **SQLite の pytest・ローカル E2E は VARCHAR の長さを検査しない**（INC-2026-09-26-1）。`messages.kind` はガード化したが、他の `String(n)` 列に書く値の長さは本番 PostgreSQL で初めて失敗しうる。CI の PG ジョブは同時実行チェックだけで、画面の主要導線（日程・完了・評価）を PG で通していない。
 - **GitHub Actions の schedule はこのリポジトリでは 2〜6 時間間隔でしか起動しない**（2026-09-04〜09-08 実測。`*/5` も `7 * * * *` も同じ）。外形監視は「5 分毎」ではなく「1 日 4〜6 回」しか動いておらず、毎時のリマインド／keep-warm も同様。バックエンド（Render 無料枠）はほぼ常にスリープしている。2026-09-08 に ① UptimeRobot（無料プラン・5 分毎）で `https://sokuri-backend.onrender.com/health` と `https://sokuri.vercel.app/` を監視開始＝keep-warm 兼外部監視（ダウン・復旧は UptimeRobot からメール）。GitHub 側の定期実行は依然 2〜6 時間間隔なので、GitHub 経由の検知・リマインドは「日に数回」の粒度と割り切る。毎時が必須になったら ② 外部 cron から `workflow_dispatch`（PAT を外部に預ける判断が要る）。

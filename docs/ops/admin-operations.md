@@ -111,7 +111,7 @@
 | ジョブ | 周期 | 何をするか | 失敗時に届く通知 |
 | --- | --- | --- | --- |
 | `hourly` | 毎時 7 分 | `/health` で Render を起こし `POST /admin/jobs/reminders` を1周 | backend が起きない／ジョブが非200 |
-| `daily` | 毎日 03:00 JST | ① `POST /admin/jobs/admin-audit`（ADMIN_EMAILS の全アドレスが登録済み・role=admin・非停止か）② `POST /admin/jobs/contacts/handle-probes`（差出人が `OPS_PROBE_CONTACT_EMAIL` **かつ氏名が「カタヅケ運営（自動確認）」と完全一致・受信7日以内**の未対応行を対応済みへ。同じアドレスでも氏名が違えば実相談として残す）③ `POST /admin/jobs/mail-probe`（運営宛に到達確認メールを送り、Brevo のイベント API で **delivered まで最大5分追跡**。直近20時間以内に試行済みなら送らない）④ Brevo の直近1日集計でバウンス・ブロック・エラーが 0 件か ⑤ **毎時ジョブが直近24時間に20回以上成功しているか**（GitHub API で実行履歴を数える＝「実行されなかった」の検知） | ①不整合（アプリ側からも critical アラート）②なし ③配送未確認・失敗 ④配送不能あり ⑤失敗あり／成功回数不足 |
+| `daily` | 毎日 03:00 JST | ① `POST /admin/jobs/admin-audit`（ADMIN_EMAILS の全アドレスが登録済み・role=admin・非停止か）② `POST /admin/jobs/contacts/handle-probes`（差出人が `OPS_PROBE_CONTACT_EMAIL` **かつ氏名が「カタヅケ運営（自動確認）」と完全一致・受信7日以内**の未対応行を対応済みへ。同じアドレスでも氏名が違えば実相談として残す）③ `POST /admin/jobs/mail-probe`（運営宛に到達確認メールを送り、Brevo のイベント API で **delivered まで最大5分追跡**。直近20時間以内に試行済みなら送らない）④ Brevo の直近1日集計でバウンス・ブロック・エラーが 0 件か ⑤ **Ops cron のスケジュール実行が36時間を超えて途切れていないか**（GitHub API で実行どうしの空き時間を見る。成否や回数では判定しない） | ①不整合（アプリ側からも critical アラート）②なし ③配送未確認・失敗 ④配送不能あり ⑤36時間を超える途切れ |
 | `key-check` | 毎週月曜 04:00 JST | backend の `POST /admin/jobs/key-fingerprint`（鍵の SHA-256 のみ返す）と GitHub Secrets の控え `APP_ENCRYPTION_KEY_ESCROW` の SHA-256 を照合（値も指紋も出力しない・Render API キー不要） | 控え未登録／不一致／本番が空 |
 | `key-restore` | 手動のみ | `/readyz` が `encryption_key` 未設定を報告し、**かつ Render の値が空のときだけ**控えを書き戻して再デプロイ。設定済みの鍵を上書きする経路はワークフローに無い（別の鍵で上書きすると保存済みデータが復号不能になるため） | 復元を実行したときに通知（成功でも届く） |
 
@@ -134,3 +134,11 @@
 
 ## 段階反映の注意（中間段階の CI）
 反映順の5段のうち、web が backend のソースを読んで版数・コード名の一致を確かめるテスト（`web/src/lib/line-consent.test.mts`）は、**backend に同意必須化が入る前の段（④）では必ず赤くなる**。本番のデプロイは成功するので、次の段（⑤）を出して CI が緑に戻り [RECOVERED] が届くことを確認する。段④と⑤の間は、開いたままの旧画面が新しい画面に切り替わるのを待つため10分以上あける。
+
+## backend の依存の版を上げる
+
+CI・本番・クラウドのセッションは `backend/constraints.txt` の版で依存を入れる。勝手には上がらないので、月に一度を目安に、または「依存ライブラリの脆弱性の照合」の [FAILED] が届いたときに、次の手順で上げる。
+
+1. ブランチを切り、Python 3.12 の新しい仮想環境で `cd backend && pip install -e ".[dev]"`（`-c` を付けない＝最新が入る）。
+2. `pip freeze --exclude-editable` の結果で `constraints.txt` の版の行を置き換える（先頭のコメントは残す）。Linux（クラウドのセッション）で行う。Windows では `uvloop` が出ず、日本語を含むフォルダでは `pip freeze` が失敗する。
+3. PR を出し、CI が通ったらユーザー承認後にマージする。落ちたら、上げた版のうち原因の1つを特定して直すか、その版だけ据え置く。

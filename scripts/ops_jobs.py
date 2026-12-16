@@ -28,13 +28,14 @@
   BREVO_API_KEY               Brevo（イベント照会・通知メール）
   RENDER_API_KEY / RENDER_SERVICE_ID   key-restore のみ（既定 service は sokuri-backend）
   APP_ENCRYPTION_KEY_ESCROW   GitHub Secrets に置いた暗号鍵の控え（key-check / key-restore）
-  GITHUB_TOKEN / GITHUB_REPOSITORY     daily の「毎時ジョブが実際に回っているか」の照合（Actions が自動付与）
+  GITHUB_TOKEN / GITHUB_REPOSITORY     daily の「スケジュール実行が途切れていないか」の照合（Actions が自動付与）
   ALERT_*                     通知先（uptime_check.notify と同じ）
 """
 
 from __future__ import annotations
 
 import argparse
+import calendar
 import hashlib
 import json
 import os
@@ -62,13 +63,17 @@ RENDER_SERVICE_ID = os.environ.get("RENDER_SERVICE_ID", "srv-d8enmu0g4nts73a43dh
 ESCROW = os.environ.get("APP_ENCRYPTION_KEY_ESCROW", "")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 GITHUB_REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "japandaily-hub/sokuri")
-#: daily が「Ops cron のスケジュール実行が直近24時間に何回成功したか」を照合する下限。
-#: 設計上は毎時（24 回）だが、GitHub の schedule はこのリポジトリでは 2〜6 時間間隔でしか起動しない
-#: （2026-09-04〜09-07 実測: 1 日 4〜6 回。uptime-alert の */5 も同じ）。20 のままだと毎日「止まっている」と
-#: 誤報するため、ここは「完全に止まった」を検知する下限（3）にする（INC-2026-09-08-2）。実際の回数は
-#: 毎回ログに出す。毎時の厳密な実行が必要なら外部スケジューラ（cron-job.org / UptimeRobot 等）から
-#: workflow_dispatch を叩く（運営判断・docs/ops/incidents.md 未収束の教訓）。
-HOURLY_SUCCESS_MIN_PER_DAY = int(os.environ.get("OPS_CRON_MIN_SUCCESS_PER_DAY", "3"))
+#: daily が「Ops cron のスケジュール実行が止まっていないか」を、前回の実行からの空き時間で判定する上限（時間）。
+#: 以前は「直近24時間の成功が3回以上」だったが、GitHub の schedule は設計（毎時）どおりには起動せず、
+#: 2026-12 は 1 日 2〜4 回まで減って誤報が続いた（INC-2026-12-05-1）。2026-09-09〜12-15 の 497 回の実測で
+#: 最長の空きは 26.4 時間だったため、それを超える 36 時間を「止まっていた」とみなす。
+#: リマインドの毎時実行は backend 内の定期ループ（app/main.py `_run_reminder_loop`）が担っており、
+#: GitHub 側の回数が減っても利用者への通知は欠けない。
+MAX_SCHEDULE_GAP_HOURS = float(os.environ.get("OPS_CRON_MAX_GAP_HOURS", "36"))
+#: この時間以内に終わった（＝再開した）途切れまで遡って見る。再開後の最初の実行は hourly のことが多く、
+#: 「直前の実行から今まで」だけを見ると、その後の daily が途切れを見逃すため。daily の間隔（約 24〜26 時間）
+#: より少し長くし、同じ途切れの再通知はほぼ 1 回に収める。
+SCHEDULE_GAP_LOOKBACK_HOURS = 30.0
 
 #: Brevo のイベント種別のうち「配送されなかった」と判定するもの
 _BREVO_FAILURE_EVENTS = {"hardBounces", "hard_bounce", "blocked", "error", "invalid", "spam"}
@@ -205,58 +210,62 @@ def check_alert_recipients(admin_emails: set[str], alert_emails: str) -> list[st
     return []
 
 
-def _check_hourly_runs() -> list[str]:
-    """直近24時間の schedule 起動のうち成功が下限未満／失敗ありなら要対応として返す。
+def _check_schedule_gap() -> list[str]:
+    """Ops cron のスケジュール実行が長時間途切れていたら要対応として返す。
 
-    Actions 自体が止まった（ワークフロー無効化・失敗・キュー詰まり）ケースは、ジョブ内の
-    通知では検知できない。GitHub API で実行履歴を数えて「欠測」を可視化する。
+    成功・失敗を問わず「起動したか」だけを見る。個々の失敗は発生時に fail()・notify-failure・
+    GitHub の失敗メールが通知済みで、ここで失敗を数える（または成功だけを数える）と、daily 自身の
+    失敗が翌日の判定を悪化させる自己増殖ループになる（INC-2026-09-11-1・INC-2026-12-05-1）。
+
+    取り消し・スキップ（cancelled / skipped）は処理が走っておらず通知も出ないため、起動に数えない。
+
+    限界: スケジュールが完全に止まると daily 自体も起動しないため、検知できるのは再開後の daily。
     """
     if not GITHUB_TOKEN:
-        return ["GITHUB_TOKEN が無いため毎時ジョブの実行履歴を照合できません"]
-    since = time.time() - 24 * 3600
+        return ["GITHUB_TOKEN が無いため Ops cron の実行履歴を照合できません"]
     st, body = http(
         "GET",
         f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/workflows/ops-cron.yml/runs?event=schedule&per_page=60",
         headers={"Authorization": f"Bearer {GITHUB_TOKEN}", "X-GitHub-Api-Version": "2022-11-28"},
     )
     if st != 200 or not isinstance(body, dict):
-        return [f"毎時ジョブの実行履歴を取得できません（GitHub API HTTP {st}）"]
+        return [f"Ops cron の実行履歴を取得できません（GitHub API HTTP {st}）"]
+    now = time.time()
+    ages: list[float] = []
     success = failed = 0
-    total_schedule_runs = 0
     for run in body.get("workflow_runs", []):
-        total_schedule_runs += 1
-        created = run.get("created_at", "")
+        # 実行中のもの（この daily 自身を含む）は「前回の実行」に数えない
+        if run.get("status") != "completed" or run.get("conclusion") in ("cancelled", "skipped"):
+            continue
         try:
-            ts = time.mktime(time.strptime(created, "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+            started = calendar.timegm(time.strptime(run.get("created_at") or "", "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError:
             continue
-        if ts < since or run.get("status") != "completed":
-            continue
-        if run.get("conclusion") == "success":
-            success += 1
-        else:
-            failed += 1
+        age = (now - started) / 3600
+        ages.append(age)
+        if age <= 24:
+            if run.get("conclusion") == "success":
+                success += 1
+            else:
+                failed += 1
+    if not ages:
+        print("⏭️ 完了したスケジュール実行の履歴が無いため、途切れの判定は保留")
+        return []
+    # 新しい順に「今 → 直前の実行 → その前…」と並べ、最近終わった途切れのうち最長のものを見る
+    ages.sort()
+    ends = [0.0, *ages[:-1]]
+    gap = max(start - end for end, start in zip(ends, ages) if end <= SCHEDULE_GAP_LOOKBACK_HOURS)
+    stopped = gap > MAX_SCHEDULE_GAP_HOURS
     print(
-        f"{'✅' if failed == 0 and success >= HOURLY_SUCCESS_MIN_PER_DAY else '⚠️'} ops-cron(24h): "
-        f"success={success} failed={failed} history={total_schedule_runs}（設計 24 回/日・GitHub の遅延で実測 4〜6 回/日）"
+        f"{'⚠️' if stopped else '✅'} ops-cron: 実行の最長の空き {gap:.1f} 時間（上限 {MAX_SCHEDULE_GAP_HOURS:g}）"
+        f" / 直近24時間 success={success} failed={failed}"
     )
-    out: list[str] = []
-    # 失敗回数は**要対応に積まない**（INC-2026-09-11-1）。個々の失敗はその場で fail() と
-    # ワークフローの notify-failure・GitHub の失敗メールが通知済みで、翌日の再掲は重複。
-    # それ以上に、ここへ積むと「前日に失敗があった」こと自体で daily が失敗し、その失敗を
-    # 翌日がまた検知する自己増殖ループになり、人が介入しない限り永久に復旧しない
-    # （2026-09-08〜09-10 に実発生。9/8 の真因 = Brevo 差出人拒否は 9/8 に解消済みだったのに、
-    #   3 晩連続で「Run failed: Ops cron」が届き続けた）。回数はログにだけ残す。
-    if total_schedule_runs < HOURLY_SUCCESS_MIN_PER_DAY:
-        # 導入初日（スケジュール実行の履歴がまだ 24 回に満たない）は回数判定を保留する。
-        print(f"⏭️ スケジュール実行の履歴が {total_schedule_runs} 回のため回数判定は保留（翌日から有効）")
-    elif success < HOURLY_SUCCESS_MIN_PER_DAY:
-        out.append(
-            f"直近24時間の Ops cron 成功が {success} 回（下限 {HOURLY_SUCCESS_MIN_PER_DAY}）。"
-            "スケジュールが止まっている可能性（ワークフローの無効化・リポジトリの休眠・GitHub 側の遅延）。"
-            "Actions → Ops cron を手動実行して復帰するか確認。"
-        )
-    return out
+    if not stopped:
+        return []
+    return [
+        f"Ops cron のスケジュール実行が {gap:.0f} 時間途切れていました（上限 {MAX_SCHEDULE_GAP_HOURS:g} 時間）。"
+        "GitHub の Actions → Ops cron が無効・詰まりになっていないか確認。"
+    ]
 
 
 def job_daily() -> int:
@@ -327,7 +336,7 @@ def job_daily() -> int:
             )
 
     # ⑤ 毎時ジョブが本当に回っているか（「実行されなかった」を検知する唯一の経路）
-    problems.extend(_check_hourly_runs())
+    problems.extend(_check_schedule_gap())
 
     # ④ 前日集計（受理後の破棄検知）
     if BREVO_API_KEY:

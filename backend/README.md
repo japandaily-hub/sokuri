@@ -96,7 +96,7 @@ docker run -d --name assetwise-db \
 
 # 依存インストール
 cd backend
-pip install -e ".[dev]"
+pip install -e ".[dev]" -c constraints.txt
 
 # マイグレーション適用
 alembic upgrade head

@@ -1,3 +1,8 @@
+# ビルド用の道具は隔離環境に入り constraints.txt が効かないため、ここで版を固定する
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "assetwise-backend"
 version = "0.1.0"

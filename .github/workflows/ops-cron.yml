@@ -4,7 +4,7 @@ name: Ops cron
 #   毎時 7 分       hourly    … Render を起こしてリマインド処理（訪問日超過 / 入札ゼロ放置）を1周
 #   毎日 18:00 UTC  daily     … ADMIN_EMAILS 棚卸し / プローブ問い合わせの対応済み化 /
 #   （03:00 JST）               メール到達プローブ（Brevo で delivered まで追跡）/ 前日のバウンス集計 /
-#                               毎時ジョブが直近24時間に実際に回った回数の照合（欠測検知）
+#                               スケジュール実行が36時間を超えて途切れていないかの照合
 #   毎週月 19:00 UTC key-check … 本番 APP_ENCRYPTION_KEY のダイジェスト（backend が返す）と GitHub Secrets の
 #                               控えを照合（値は出さない・Render API キー不要）
 #   手動             key-restore … /readyz が鍵未設定で、かつ Render の値が空のときだけ控えを書き戻して再デプロイ
