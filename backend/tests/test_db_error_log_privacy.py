@@ -328,17 +328,18 @@ async def test_reminder_dispatch_failure_log_and_alert_have_no_db_values(
     caplog: pytest.LogCaptureFixture, sent_alerts: list[dict]
 ):
     dispatch = failing(pg_server_error(CHECK_ROW_FIELDS))
+    tally = reminders.ReminderDispatchTally()
     with caplog.at_level(logging.ERROR, logger="app.services.reminders"):
-        await reminders._dispatch_or_warn(
-            dispatch, PROBE_LINE_USER_ID, PROBE_EMAIL, context="bids_pending case_id=c-1"
+        await reminders._dispatch_and_tally(
+            tally, dispatch, PROBE_LINE_USER_ID, PROBE_EMAIL, context="bids_pending case_id=c-1"
         )
     records = _records(caplog, "app.services.reminders")
     assert [record.getMessage() for record in records] == [
-        "reminders: 通知の送信に失敗（マーカー確定済みのため再送しない） - bids_pending case_id=c-1"
+        "reminders: 通知処理で想定外の例外（マーカー確定済みのため再送しない） - bids_pending case_id=c-1"
         f" - {CHECK_ROW_SUMMARY}"
     ]
     assert_no_probe_values(production_log_output(records))
-    assert [alert["body"] for alert in sent_alerts] == [
-        "掘り起こし通知が1件届いていない可能性があります（再送はされません）。"
-        f"対象: bids_pending case_id=c-1 / エラー: {CHECK_ROW_SUMMARY}"
-    ]
+    # アラートは run_reminders が context だけで組み立てるため、例外の文言は本文の材料に入らない。
+    assert tally.failed == 1
+    assert tally.failure_contexts == ["bids_pending case_id=c-1"]
+    assert sent_alerts == []
