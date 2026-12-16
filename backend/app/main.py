@@ -117,10 +117,13 @@ async def _run_reminder_loop(settings: Settings) -> None:
             async with get_background_session_factory()() as session:
                 result = await run_reminders(session)
             logger.info(
-                "reminders: 定期実行完了 - overdue=%s no_bid=%s bids_pending=%s",
+                "reminders: 定期実行完了 - overdue=%s no_bid=%s bids_pending=%s "
+                "undelivered=%s unreachable=%s",
                 result["overdue"],
                 result["no_bid"],
                 result["bids_pending"],
+                result["undelivered"],
+                result["unreachable"],
             )
         except asyncio.CancelledError:
             raise
@@ -132,8 +135,9 @@ async def _run_reminder_loop(settings: Settings) -> None:
             alerts.fire_and_forget(
                 alerts.send_alert(
                     "リマインド定期処理が失敗しました",
-                    "訪問日超過・入札ゼロ放置・入札未決定のリマインドが1周分スキップされました。"
-                    f"次の周期で自動再試行します。直近のエラー: {describe_exception(exc)}",
+                    "訪問日超過・入札ゼロ放置・入札未決定のリマインドが途中で止まりました。"
+                    "未処理の分は次の周期で自動的に処理します（送信済みの印が付いた分は再送されず、"
+                    f"届いていない件数は別のアラートで知らせます）。直近のエラー: {describe_exception(exc)}",
                     severity="warning",
                     key="reminders_loop_failed",
                 )
