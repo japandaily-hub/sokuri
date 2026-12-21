@@ -44,7 +44,7 @@ LINE Notify は 2025年3月に終了しているため、Messaging API の別チ
 
 ### 外形監視（`scripts/uptime_check.py`）
 - `/health`: HTTP 200 かつ `status == "ok"`
-- `/readyz`: HTTP 200 かつ `status == "ready"`、`db == "ok"`、`schema.alembic_version == schema.expected_head`
+- `/readyz`: HTTP 200 かつ `status == "ready"`、`db == "ok"`、`schema.alembic_version == schema.expected_head`（監視は `DIAG_TOKEN` を使わない。失敗時の切り分けは admin-operations.md「診断トークン」）
 - フロント `/`: HTTP 200 かつ `<title>` を含む
 - 応答時間 > `SLOW_MS`（既定 8000ms）は Warning
 - `/readyz` の `degraded_config`（本番必須設定のうち未充足のキー名。`encryption_key` / `brevo` / `line_push` / `gemini` / `admin_emails` / `frontend_base_url` / `alerts_line`）が **非空なら Warning**。API は 200 ready のままなので障害（Critical）とは別軸で扱います。`/readyz` 自体が NG の実行では判定をスキップし、「解消した」と誤検知しません。
