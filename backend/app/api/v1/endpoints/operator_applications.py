@@ -5,15 +5,19 @@
 
 振込先口座は平文で受け取るが、DB保存直前に暗号化する（app.core.crypto.encrypt_json）。
 ログには口座情報の平文を絶対に出力しない。
+
+メール送信の上限（受付確認・運営宛まとめ通知）は
+app.services.operator_application_mail_limits が判定する。上限に達しても
+申込の保存自体は拒否しない（保存とメール送信は別の関心事）。この判定は
+RATE_LIMIT_ENABLED（IP軸レート制限の緊急停止スイッチ）とは独立して常に有効。
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.json_body_deps import require_json_body
@@ -24,6 +28,7 @@ from app.core.client_ip import (
     resolve_client_ip_with_reason,
 )
 from app.core.crypto import encrypt_json
+from app.core.error_summary import describe_exception
 from app.db.models.operator_application import OperatorApplication
 from app.db.session import get_session
 from app.schemas_katadzuke import (
@@ -32,7 +37,7 @@ from app.schemas_katadzuke import (
     OperatorApplicationCreateResponse,
 )
 from app.config import get_settings
-from app.services import notify
+from app.services import notify, operator_application_mail_limits
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +51,6 @@ router = APIRouter()
 # 書ける値）を使って client_ip の件数を DB で数えていたため、ヘッダを付け替える
 # だけで制限を回避でき、記録される IP も偽の値になっていた。IP の解決は他の
 # レート制限と同じ正本（app.core.client_ip.resolve_client_ip_with_reason）に揃える。
-
-# 同一 contact_email 宛の受付確認メールは、直近この期間内に送信済みなら再送しない
-# （メール爆撃対策。申込自体は保存する＝正規ユーザーの再申込を拒否しない）。
-_EMAIL_NOTIFY_THROTTLE_WINDOW = timedelta(hours=1)
 
 # operator_applications.client_ip の列長（String(64)）。正規化済みの IP は IPv6 でも
 # 39 文字に収まるが、IPv6 のゾーン ID（"%" 以降）は長さに上限なく受理されるため、
@@ -108,25 +109,11 @@ async def create_operator_application(
         )
 
     client_ip = _client_ip_for_record(request)
-    now = datetime.now(timezone.utc)
 
     # 口座情報は保存直前に暗号化する。平文はここで使い切り、以降ログ・変数に残さない。
     bank_account_enc = encrypt_json(body.bank_account.model_dump())
 
     contact_email = body.email.lower()
-
-    # ── 受付確認メールのスロットル判定（メール爆撃対策） ────────────────
-    # 申込自体は常に保存する。メール送信のみ「直近に同一emailへ送信済みなら送らない」。
-    email_notify_window_start = now - _EMAIL_NOTIFY_THROTTLE_WINDOW
-    recent_application_to_same_email = await session.scalar(
-        select(func.count())
-        .select_from(OperatorApplication)
-        .where(
-            OperatorApplication.contact_email == contact_email,
-            OperatorApplication.created_at >= email_notify_window_start,
-        )
-    )
-    should_send_received_email = (recent_application_to_same_email or 0) == 0
 
     application = OperatorApplication(
         status="received",
@@ -165,24 +152,33 @@ async def create_operator_application(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="申込の保存に失敗しました。時間をおいて再度お試しください。",
         ) from exc
-    await session.refresh(application)
+    # commit 後に DB から読み直さない（session は expire_on_commit=False で、以降に使う id・status・
+    # contact_email は保存前にアプリ側で決まっている）。読み直しが一時的に失敗すると、保存済みの
+    # 申込を 500 にして再送による重複保存を招くため。
 
-    if should_send_received_email:
-        background.add_task(
-            notify.send_operator_application_received,
-            application.contact_email,
-            application.company_name,
+    # 申込は commit 済み。メールの送信判定で想定外の例外が出ても 500 にはせず、メールを
+    # 送らずに 201 を返す（500 を見た申込者の再送で同じ申込が重複して保存されるのを防ぐ）。
+    try:
+        mail_plan = operator_application_mail_limits.plan_mail_after_application_saved(
+            contact_email=application.contact_email, application_id=application.id
+        )
+    except Exception as exc:
+        logger.error(
+            "operator_applications: メールの送信判定に失敗したため、受付確認と運営宛の通知を"
+            "送りません（申込は保存済み） - id=%s %s",
+            application.id,
+            describe_exception(exc),
+            exc_info=True,
         )
     else:
-        logger.info(
-            "operator_applications: 直近%s以内に同一emailへ受付確認済みのため送信をスキップ - id=%s",
-            _EMAIL_NOTIFY_THROTTLE_WINDOW,
-            application.id,
-        )
-    for admin_email in get_settings().admin_emails:
-        background.add_task(
-            notify.send_operator_application_admin_alert, admin_email, application.company_name
-        )
+        if mail_plan.send_receipt:
+            background.add_task(
+                notify.send_operator_application_received, application.contact_email
+            )
+        if mail_plan.admin_digest_count > 0:
+            background.add_task(
+                operator_application_mail_limits.send_admin_digest, mail_plan.admin_digest_count
+            )
 
     logger.info("operator_applications: 新規申込を受け付けました - id=%s", application.id)
     return OperatorApplicationCreateResponse(

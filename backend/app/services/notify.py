@@ -194,7 +194,7 @@ async def _send_raw(to_email: str, subject: str, html: str) -> str | None:
                 alerts.send_alert(
                     "メール送信キー未設定（BREVO_API_KEY）",
                     "BREVO_API_KEY が未設定のため、メール通知が無言でスキップされています。"
-                    "admin宛の業者申込通知（send_operator_application_admin_alert 等）を含む"
+                    "admin宛の業者申込通知（send_operator_application_admin_digest 等）を含む"
                     "全てのメール送信が届いていません。至急、環境変数を設定してください。",
                     severity="critical",
                     key="notify_brevo_api_key_missing",
@@ -483,26 +483,57 @@ async def send_bank_account_changed(to_email: str, action: str) -> bool:
     )
 
 
-async def send_operator_application_received(to_email: str, company_name: str) -> bool:
-    """④ 業者事前申込の受付確認（申込者宛）。"""
+async def send_operator_application_received(to_email: str) -> bool:
+    """④ 業者事前申込の受付確認（申込者宛）。
+
+    申込フォームの入力値（会社名等）は本文に一切載せない。``to_email``
+    （contact_email）は申込者が自由入力した値であり、本人のアドレスである
+    保証が無い。本文に申込者入力（会社名等）を載せると、この宛先が
+    「第三者へ攻撃者の用意した文字列を届ける踏み台」になってしまうため、
+    固定の定型文のみを送る。
+
+    送るかどうか（宛先ごとの重複抑制・全体上限）は
+    ``app.services.operator_application_mail_limits`` が判定し、送ると
+    決めた場合にのみこの関数が呼ばれる。件名は変更前から据え置き。
+    """
     return await _send(
         to_email,
         "【カタヅケ】業者登録のお申込みを受け付けました",
         _wrap(
-            f"<p><strong>{html.escape(company_name)}</strong> 様</p>"
-            "<p>業者登録のお申込みを受け付けました。審査完了まで今しばらくお待ちください。</p>"
+            "<p>業者登録のお申込みを受け付けました。審査完了まで今しばらくお待ちください。"
+            "審査の結果はこのメールアドレス宛にお知らせします。</p>"
+            "<p>このメールは、カタヅケの業者登録フォームにこのメールアドレスが入力された"
+            "ため自動でお送りしています。お心当たりがない場合は、お手数ですがこのメールを"
+            "破棄してください。</p>"
         ),
     )
 
 
-async def send_operator_application_admin_alert(to_email: str, company_name: str) -> bool:
-    """④ 業者事前申込の新規受付通知（admin宛）。"""
+async def send_operator_application_admin_digest(to_email: str, new_application_count: int) -> bool:
+    """④'' 業者事前申込の新規受付まとめ通知（admin宛・3時間ごとにまとめて送る）。
+
+    ``send_operator_application_admin_alert``（申込1件ごとの即時通知）とは
+    別経路。短時間に大量の申込が届いた場合、運営宛メールの送信で Brevo の
+    送信枠（無料プランは1日300通）を使い切らないよう、件数をまとめて
+    3時間に1通までに抑える（``app.services.operator_application_mail_limits``
+    が送信タイミングと件数を判定する）。件数はプロセス内メモリでの概数の
+    ため、再起動をまたぐと実際より少なく数えることがある（正確な件数は
+    管理画面で確認できる）。
+    """
+    settings = get_settings()
+    url = html.escape(f"{settings.frontend_base_url}/admin/operator-applications", quote=True)
+    count = int(new_application_count)
     return await _send(
         to_email,
-        "【カタヅケ管理】新規業者申込が届きました",
+        f"【カタヅケ管理】新規業者申込が届いています（{count}件）",
         _wrap(
-            f"<p>新規業者申込（<strong>{html.escape(company_name)}</strong>）"
-            "が届きました。管理画面から確認してください。</p>"
+            f"<p>前回のお知らせ以降に、新規の業者申込が <strong>{count} 件</strong> 届きました。"
+            "内容は管理画面から確認してください。</p>"
+            f'<p><a href="{url}">業者申込一覧を確認する</a></p>'
+            '<p style="color:#888;font-size:12px;">'
+            "大量の申込でメールの送信枠を使い切らないよう、このお知らせは3時間に1通までに"
+            "まとめています。件数は概数です（サーバーの再起動をまたぐと少なく数えることが"
+            "あります）。正確な件数は管理画面で確認してください。</p>"
         ),
     )
 

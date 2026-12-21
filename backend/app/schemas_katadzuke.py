@@ -1348,6 +1348,43 @@ class AdminUserDeleteResponse(BaseModel):
 # ──────────────────────────── 業者事前申込（/business） ────────────────────────────
 
 
+#: 貼り付けで紛れ込みやすい無害な不可視文字（ゼロ幅スペース・単語結合子・BOM・ソフトハイフン）は
+#: 取り除き、タブは空白にしてから検証する。Web ページ・PDF・表計算からのコピーで入りやすく、
+#: 拒否すると正規の申込者が理由の分からない 422 で止まり、再送で IP の回数制限まで使い切るため。
+#: NUL などの制御文字・双方向制御文字・私用領域の文字は、この後の検証でこれまでどおり拒否する。
+_PASTED_TEXT_TRANSLATION = str.maketrans(
+    {chr(0x200B): None, chr(0x2060): None, chr(0xFEFF): None, chr(0x00AD): None, "\t": " "}
+)
+#: 整形する文字列の長さの上限。業者事前申込の欄の max_length（最大は message の 2000）より十分
+#: 長く、これを超える値は整形せずにそのまま返して max_length の検証で 422 にする（長さに上限の
+#: 無い入力に対して、検証より前に全文字を走査する処理を走らせないため）。
+_PASTED_TEXT_MAX_CLEAN_LENGTH = 4096
+
+
+def _clean_pasted_text(value: object, *, multiline: bool = False) -> object:
+    """``_PASTED_TEXT_TRANSLATION`` を当てる（文字列以外はそのまま返し、型の検証に任せる）。
+
+    ``multiline`` の欄は CR LF・CR を LF にそろえる（ブラウザの textarea は LF で送るが、
+    手作りのリクエストや他の送信元の CR で 422 にしない）。``_PASTED_TEXT_MAX_CLEAN_LENGTH`` を
+    超える値は整形しない。
+    """
+    if not isinstance(value, str) or len(value) > _PASTED_TEXT_MAX_CLEAN_LENGTH:
+        return value
+    cleaned = value.translate(_PASTED_TEXT_TRANSLATION)
+    if multiline:
+        cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    return cleaned
+
+
+#: 振込先口座の文字列の欄と、エラー文言に使う項目名（web/src/app/business/page.tsx の表示名）。
+_BANK_ACCOUNT_TEXT_FIELDS: tuple[tuple[str, str], ...] = (
+    ("bank_name", "銀行名"),
+    ("branch_name", "支店名"),
+    ("account_number", "口座番号"),
+    ("account_holder", "口座名義"),
+)
+
+
 class BankAccountIn(BaseModel):
     """振込先口座情報。DB保存直前に暗号化する（平文はDB・ログに残さない）。"""
 
@@ -1356,6 +1393,39 @@ class BankAccountIn(BaseModel):
     account_type: Literal["ordinary", "checking"]
     account_number: str = Field(max_length=20)
     account_holder: str = Field(max_length=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean_pasted_text_fields(cls, data: object) -> object:
+        """貼り付けで紛れ込む無害な不可視文字を、長さ等の検証より前に取り除く。"""
+        if not isinstance(data, dict):
+            return data
+        text_fields = {name for name, _label in _BANK_ACCOUNT_TEXT_FIELDS}
+        return {
+            key: _clean_pasted_text(value) if key in text_fields else value
+            for key, value in data.items()
+        }
+
+    @model_validator(mode="after")
+    def _reject_control_chars(self) -> BankAccountIn:
+        """制御文字（NUL・双方向制御など）を拒否する（管理画面の口座表示の偽装を防ぐ）。"""
+        for field_name, label in _BANK_ACCOUNT_TEXT_FIELDS:
+            _reject_control_chars(getattr(self, field_name), field_label=label)
+        return self
+
+
+#: 業者事前申込の1行の入力欄と、エラー文言に使う項目名（web/src/app/business/page.tsx の表示名）。
+_OPERATOR_APPLICATION_SINGLE_LINE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("company_name", "会社名・屋号"),
+    ("representative_name", "代表者名"),
+    ("registered_address", "所在地"),
+    ("contact_name", "担当者名"),
+    ("phone", "電話番号"),
+    ("service_area", "主な対応エリア"),
+    ("categories", "得意なカテゴリ"),
+    ("license_number", "古物商許可番号"),
+    ("invoice_number", "インボイス制度登録番号"),
+)
 
 
 class OperatorApplicationCreateRequest(BaseModel):
@@ -1373,6 +1443,47 @@ class OperatorApplicationCreateRequest(BaseModel):
     invoice_number: str | None = Field(default=None, max_length=20)
     bank_account: BankAccountIn
     agreed: bool = Field(description="利用規約・プライバシーポリシーへの同意")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean_pasted_text_fields(cls, data: object) -> object:
+        """貼り付けで紛れ込む無害な不可視文字を、長さ等の検証より前に取り除く。
+
+        取り除いた結果が空になる必須の欄は、続く min_length の検証で 422 になる。
+        """
+        if not isinstance(data, dict):
+            return data
+        single_line_fields = {name for name, _label in _OPERATOR_APPLICATION_SINGLE_LINE_FIELDS}
+        cleaned: dict[object, object] = {}
+        for key, value in data.items():
+            if key in single_line_fields:
+                cleaned[key] = _clean_pasted_text(value)
+            elif key == "message":
+                cleaned[key] = _clean_pasted_text(value, multiline=True)
+            else:
+                cleaned[key] = value
+        return cleaned
+
+    @model_validator(mode="after")
+    def _reject_control_chars(self) -> OperatorApplicationCreateRequest:
+        """制御文字を 422 で拒否する（security review 2026-09-27 H-1）。
+
+        NUL（U+0000）は PostgreSQL の text 列に保存できず commit が失敗して 500 になる。
+        （NUL は全リクエスト共通の app.api.request_char_guard が先に落とす。ここは残りの
+        制御文字も含めた欄単位の検証。）
+        無認証で確実に 500 を起こせると、5xx の急増検知（app.core.alert_middleware）が
+        運営アラート（Brevo 経由のメールを含む）を繰り返し送り、メール送信枠を枯らせる。
+        あわせて改行によるログ行の偽装と、双方向制御文字による管理画面の表示偽装も防ぐ。
+        1行の入力欄は改行も拒否し、複数行の「ご質問・備考」（message）だけ改行を許す
+        （お問い合わせ /contact と同じ判定）。
+        """
+        for field_name, label in _OPERATOR_APPLICATION_SINGLE_LINE_FIELDS:
+            value = getattr(self, field_name)
+            if value is not None:
+                _reject_control_chars(value, field_label=label)
+        if self.message is not None:
+            _reject_non_newline_control_chars(self.message, field_label="ご質問・備考")
+        return self
 
 
 class OperatorApplicationCreateResponse(BaseModel):

@@ -103,9 +103,7 @@ async def test_admin_bound_alert_is_also_visible_when_key_missing(monkeypatch, c
     monkeypatch.setattr(alerts, "send_alert", AsyncMock(return_value=True))
 
     with caplog.at_level(logging.ERROR):
-        result = await notify.send_operator_application_admin_alert(
-            "admin@example.com", "テスト株式会社"
-        )
+        result = await notify.send_operator_application_admin_digest("admin@example.com", 1)
         await asyncio.sleep(0)
 
     assert result is False
