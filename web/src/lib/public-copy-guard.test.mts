@@ -89,7 +89,7 @@ const BANNED: ReadonlyArray<readonly [string, string, readonly string[]?]> = [
   [
     "成約後にご案内します",
     "運営から支払い方法を案内する機能は無い",
-    ["legal/page.tsx", "faq/page.tsx", "privacy/page.tsx", "verify-email/page.tsx"],
+    ["legal/page.tsx", "faq/page.tsx", "privacy/page.tsx", "verify-email/page.tsx", "business/page.tsx"],
   ],
   ["何度でも引き上げ", "引き上げは1回1,000円以上・1入札20回まで（core/limits.py）", ["terms/TermsTabs.tsx"]],
 ];

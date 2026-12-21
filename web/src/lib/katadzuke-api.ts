@@ -214,7 +214,7 @@ export interface BidOut {
   operator_suspended: boolean;
   /**
    * 入札額の引き上げ回数（初期0）。業者は自分の入札額を、成約が決まるまで
-   * 現在額より高い金額へ何度でも引き上げられる（下げは不可）。
+   * 現在額より 1,000 円以上高い金額へ、1 入札につき 20 回まで引き上げられる（下げは不可）。
    * updateMyBid() 成功のたびに backend 側でインクリメントされる。
    */
   revision_count: number;
