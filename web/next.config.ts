@@ -1,8 +1,16 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
+import {
+  assertBuildTimeBackendApiBase,
+  assertDevServerBackendApiBases,
+  isRemoteApiAllowedInDev,
+  serverBackendApiBaseCandidates,
+} from "./src/lib/backend-api-base";
 
 /**
  * Next.js 設定。
  * セキュリティヘッダ・フィンガープリント抑制・将来の画像最適化基盤。
+ * next build・next dev の開始時の API 接続先の検査は末尾の {@link nextConfigForPhase} を参照。
  */
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -60,4 +68,28 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * phase ごとの設定を返す（Next は default export が関数なら phase を渡して呼ぶ）。
+ * 検査の理由は web/src/lib/backend-api-base.ts の冒頭コメントを参照。
+ *
+ * - `next build`（PHASE_PRODUCTION_BUILD）: NEXT_PUBLIC_API_URL が未設定・不正なら throw して、
+ *   ビルドを開始前に失敗させる。
+ * - `next dev`（PHASE_DEVELOPMENT_SERVER）: API_URL・NEXT_PUBLIC_API_URL のうち設定されているものが
+ *   ループバック（localhost / 127.0.0.1 / [::1]）以外なら throw して、起動させない
+ *   （KATAZUKE_ALLOW_REMOTE_API_IN_DEV=1 のときは警告だけ）。
+ * - `next start`（PHASE_PRODUCTION_SERVER）等: 検査しない（next start はビルド時に埋め込まれた値を使う）。
+ *
+ * Next は .env 系ファイル（web/.env.local 等）を読み込んでから設定ファイルを評価するので、それらの値も
+ * ここで見える。
+ */
+export default function nextConfigForPhase(phase: string): NextConfig {
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    assertBuildTimeBackendApiBase(process.env.NEXT_PUBLIC_API_URL);
+  } else if (phase === PHASE_DEVELOPMENT_SERVER) {
+    assertDevServerBackendApiBases(
+      serverBackendApiBaseCandidates(),
+      isRemoteApiAllowedInDev(process.env.KATAZUKE_ALLOW_REMOTE_API_IN_DEV),
+    );
+  }
+  return nextConfig;
+}

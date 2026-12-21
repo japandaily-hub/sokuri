@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspect } from "node:util";
+import { LOOPBACK_HOSTNAMES } from "../../src/lib/backend-api-base.ts";
 import type { E2ETarget } from "./local-target.ts";
 import {
   ALLOW_REMOTE_ENV,
@@ -20,6 +21,7 @@ import {
   assertLocalTargets,
   describeTargetOrigins,
   isRemoteTargetAllowed,
+  LOCAL_HOSTNAMES,
 } from "./local-target.ts";
 
 /** assert.throws の第2引数用: Error であることと、message が全ての部分文字列を含むことを見る。 */
@@ -184,5 +186,12 @@ describe("describeTargetOrigins", () => {
   it("URL として解釈できない値は「解釈できない値」と表示する", () => {
     const targets: readonly E2ETarget[] = [{ label: "E2E_BASE_URL", url: "not-a-url" }];
     assert.equal(describeTargetOrigins(targets), "E2E_BASE_URL=（解釈できない値）");
+  });
+});
+
+describe("LOCAL_HOSTNAMES", () => {
+  it("開発時の API 接続先の検査（web/src/lib/backend-api-base.ts）と同じ定義そのものを使う", () => {
+    // 別々に定義して中身だけ揃えるのではなく、同じオブジェクトであること（片方だけ直す事故を防ぐ）。
+    assert.equal(LOCAL_HOSTNAMES, LOOPBACK_HOSTNAMES);
   });
 });
