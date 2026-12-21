@@ -61,7 +61,8 @@ test("日程確定 → 減額承認 → 完了確定を依頼 → 完了確定 �
   // とテスト実行端末のタイムゾーンが異なる場合があるため、日付はブラウザ側で取る
   // （実行端末で 0〜9 時に走らせても、ブラウザ内は JST の日付として一致させる）。
   const todayDay = await page.evaluate(() => String(new Date().getDate()));
-  await page.getByRole("button", { name: todayDay, exact: true }).click();
+  // 業者提示の候補日は読み上げ名が「N日（業者提示の候補日）」になる。
+  await page.getByRole("button", { name: new RegExp(`^${todayDay}($|日（)`) }).click();
   await expect(page.getByText("希望時間帯を選んでください")).toBeVisible();
   // 当日の終わった時間帯は選べない（日本時間で判定。日程構造化 DESIGN §13.4）ため、実行時刻に
   // かかわらず選べる「時間指定なし」を選ぶ。
