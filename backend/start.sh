@@ -26,6 +26,7 @@ set -e
 #   ため全断はしないが、IP軸の保護が失われる）。
 #   ⚠️ 変更時は必ず /api/v1/_diag/client-ip で resolved_ip が実クライアントIPに
 #   なることを実測してから確定すること。過大にすると偽装可能になる。
+#   この診断は DIAG_TOKEN 必須（未設定・不一致は 404）。手順は docs/ops/admin-operations.md。
 export TRUSTED_PROXY_HOPS="${TRUSTED_PROXY_HOPS:-3}"
 
 # RATE_LIMIT_ENABLED: 認証系レート制限の緊急無効化スイッチ。
@@ -55,8 +56,8 @@ echo "[start.sh] rate limit: enabled=${RATE_LIMIT_ENABLED} trusted_proxy_hops=${
 # 接続を受け付けないことがあり、1発勝負だと「その後DBが復帰しても次の再起動まで
 # スキーマが空のまま degraded で走り続ける」罠になる（2026-07-16 に実際に発生）。
 # 出力は /tmp/alembic-last.log にも保存する。Render無料プランはログ保持が短く
-# CLI/API未接続だと読めないため、/readyz が(スキーマ未達時のみ・URLリダクト付きで)
-# このファイル末尾を返し、マイグレーション失敗の実トレースバックを外形観測可能にする。
+# CLI/API未接続だと読めないため、/readyz が(スキーマ未達時のみ)このファイルから例外の型などの
+# 要約を返し、DIAG_TOKEN が一致する場合だけ末尾(URLリダクト付き)も返す（app/core/migration_log.py）。
 # 注: POSIX sh に pipefail が無いため tee は使わず、リダイレクト後に cat でログへ転写する。
 echo "[start.sh] Running alembic migrations..."
 attempt=1

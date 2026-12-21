@@ -1792,77 +1792,72 @@ class TestKillSwitchAndNonRegression:
 
 
 class TestDiagClientIp:
-    """診断エンドポイントはフィールド単位でゲートする（security review M-1 対応）。
+    """診断エンドポイントは全体を ``DIAG_TOKEN`` 必須にする（security review 2026-08-04）。
 
-    エンドポイント自体は常に到達可能（404 で完全に閉じない）。
-    ``peer``/``trusted_hops`` のみ ``DIAG_TOKEN`` 一致時に追加される。
+    未認可は、未設定・不一致のどちらも未定義パスと同じ 404 を返す。
     """
 
-    async def test_tc38_unauthorized_access_never_exposes_peer_or_hops(self):
-        """DIAG_TOKEN 設定時、トークンなし/誤トークンは基本フィールドのみ返り、
-        peer / trusted_hops（内部トポロジ・サーバ設定値）は一切含まれない。"""
-        settings = Settings(
-            _env_file=None,
-            APP_ENV="development",
-            jwt_secret="a" * 64,
-            diag_token="secret-diag-token",
+    @staticmethod
+    def _app(diag_token: str = "secret-diag-token", **kwargs):
+        return create_app(
+            Settings(
+                _env_file=None,
+                APP_ENV="development",
+                jwt_secret="a" * 64,
+                diag_token=diag_token,
+                **kwargs,
+            )
         )
-        app = create_app(settings)
+
+    @pytest.mark.parametrize("configured", ["secret-diag-token", ""])
+    async def test_tc38_unauthorized_is_identical_to_undefined_path(self, configured):
+        """トークン無し・誤り・非ASCII・未設定のどれも、未定義パスとバイト単位で同じ 404。"""
+        requests: list[dict] = [
+            {},
+            {"params": {"token": "wrong"}},
+            {"params": {"token": "あ"}},
+            {"params": {"token": ""}},
+            {"headers": {"X-Diag-Token": "wrong"}},
+            {"headers": {"X-Diag-Token": "あ".encode("utf-8")}},
+        ]
+        if not configured:
+            requests.append({"params": {"token": "secret-diag-token"}})
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=self._app(configured)), base_url="http://test"
         ) as ac:
-            for params in (None, {"token": "wrong"}):
-                r = await ac.get("/api/v1/_diag/client-ip", params=params)
-                assert r.status_code == 200
-                body = r.json()
-                assert "xff_raw" in body
-                assert "xff_count" in body
-                assert "resolved_ip" in body
-                assert "peer" not in body
-                assert "trusted_hops" not in body
+            undefined = await ac.get("/api/v1/_diag/no-such-path")
+            for kwargs in requests:
+                r = await ac.get("/api/v1/_diag/client-ip", **kwargs)
+                assert (r.status_code, r.content) == (404, undefined.content), kwargs
 
-            r = await ac.get("/api/v1/_diag/client-ip", params={"token": "secret-diag-token"})
-            assert r.status_code == 200
-            body = r.json()
-            assert "peer" in body
-            assert body["trusted_hops"] == settings.trusted_proxy_hops
-
-    async def test_tc38b_non_ascii_token_does_not_500(self):
-        """非ASCIIトークンでも TypeError→500 にならない（security review M-2）。"""
-        settings = Settings(
-            _env_file=None,
-            APP_ENV="development",
-            jwt_secret="a" * 64,
-            diag_token="secret-diag-token",
-        )
-        app = create_app(settings)
+    async def test_tc39_padding_attack_cannot_derive_trusted_hops(self):
+        """回帰: 区別できる値を並べた XFF を送っても、どの値も応答に現れない。"""
+        padding = ["1.0.0.1", "2.0.0.2", "3.0.0.3", "4.0.0.4", "5.0.0.5"]
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as ac:
-            r = await ac.get("/api/v1/_diag/client-ip", params={"token": "あ"})
-            assert r.status_code == 200
-            assert "trusted_hops" not in r.json()
-
-    async def test_tc39_base_fields_available_without_diag_token_configured(self):
-        """DIAG_TOKEN 未設定（現状のβ運用）でも xff_raw/xff_count/resolved_ip
-        は常に取得できる（実測に必要な最小限の情報。§2）。peer/trusted_hops は
-        DIAG_TOKEN 自体が未設定のため誰にも返らない。"""
-        settings = Settings(_env_file=None, APP_ENV="development", jwt_secret="a" * 64)
-        app = create_app(settings)
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=self._app(trusted_proxy_hops=3)), base_url="http://test"
         ) as ac:
             r = await ac.get(
-                "/api/v1/_diag/client-ip",
-                headers={"X-Forwarded-For": "203.0.113.9"},
+                "/api/v1/_diag/client-ip", headers={"X-Forwarded-For": ", ".join(padding)}
             )
-        assert r.status_code == 200
-        body = r.json()
-        assert body["resolved_ip"] == "203.0.113.9"
-        assert body["xff_count"] == 1
-        assert "xff_raw" in body
-        assert "peer" not in body
-        assert "trusted_hops" not in body
+        assert r.status_code == 404
+        assert not any(entry in r.text for entry in padding)
+
+    async def test_tc39c_token_via_header_takes_priority(self):
+        """``X-Diag-Token`` ヘッダで実測できる。ヘッダがあれば ``?token=`` より優先する。"""
+        async with AsyncClient(
+            transport=ASGITransport(app=self._app()), base_url="http://test"
+        ) as ac:
+            ok = await ac.get(
+                "/api/v1/_diag/client-ip", headers={"X-Diag-Token": "secret-diag-token"}
+            )
+            wrong_header = await ac.get(
+                "/api/v1/_diag/client-ip",
+                headers={"X-Diag-Token": "wrong"},
+                params={"token": "secret-diag-token"},
+            )
+        assert ok.status_code == 200
+        assert "peer" in ok.json()
+        assert wrong_header.status_code == 404
 
     async def test_tc39b_full_fields_with_matching_token(self):
         """DIAG_TOKEN 設定 + 一致するトークンでは peer/trusted_hops も含む。
@@ -1896,7 +1891,9 @@ class TestDiagClientIp:
         ``scan_matches_hops`` / ``cf_connecting_ip`` をゼロカバレッジのまま
         放置しない。本番実測連鎖（client → CF → Render内部）を模した XFF で、
         hops方式・診断用scan方式が一致することを実際にassertする。"""
-        settings = Settings(_env_file=None, APP_ENV="development", jwt_secret="a" * 64)
+        settings = Settings(
+            _env_file=None, APP_ENV="development", jwt_secret="a" * 64, diag_token="secret-diag-token"
+        )
         # trusted_proxy_hops の既定値(1)に合わせ、右端が実クライアントIPになる
         # ようヘッダを組む（hops=1 は末尾1件を採用する）。
         app = create_app(settings)
@@ -1905,6 +1902,7 @@ class TestDiagClientIp:
         ) as ac:
             r = await ac.get(
                 "/api/v1/_diag/client-ip",
+                params={"token": "secret-diag-token"},
                 headers={
                     "X-Forwarded-For": "210.157.193.243",
                     "CF-Connecting-IP": "210.157.193.243",
@@ -1925,13 +1923,16 @@ class TestDiagClientIp:
         と判定して ``all_trusted``（``resolved_ip_scan=None``）を返す。
         両者が一致しないことで ``scan_matches_hops`` が False になり、
         ドリフト検知シグナルとして機能することを確認する。"""
-        settings = Settings(_env_file=None, APP_ENV="development", jwt_secret="a" * 64)
+        settings = Settings(
+            _env_file=None, APP_ENV="development", jwt_secret="a" * 64, diag_token="secret-diag-token"
+        )
         app = create_app(settings)
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as ac:
             r = await ac.get(
                 "/api/v1/_diag/client-ip",
+                params={"token": "secret-diag-token"},
                 headers={"X-Forwarded-For": "172.68.10.20, 10.193.27.131"},
             )
         assert r.status_code == 200

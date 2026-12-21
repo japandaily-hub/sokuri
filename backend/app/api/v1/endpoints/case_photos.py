@@ -89,7 +89,7 @@ def _note_serve_strip_failure(storage_key: str, reason: Exception) -> None:
 _MAX_DECLARED_CONTENT_LENGTH = MAX_UPLOAD_BYTES + 64 * 1024
 _READ_CHUNK_BYTES = 1024 * 1024
 _TOO_LARGE = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="ファイルサイズが上限（10MB）を超えています。写真を縮小するか、別の写真をお試しください。",
 )
 # 非対応形式の 415。web は detail をそのまま表示する契約のため、実際に多い失敗
@@ -133,7 +133,7 @@ async def presign(
         key = storage.new_storage_key(body.content_type)
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     return PresignResponse(
         storage_key=key,
@@ -177,7 +177,7 @@ async def upload(
 
     if not data:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="ファイルが空です。写真を選び直してお試しください。",
         )
     # Content-Type ヘッダ・拡張子は詐称可能なため信用せず、実バイト列の先頭
@@ -202,7 +202,7 @@ async def upload(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     except StorageUnavailableError as exc:
         raise _UPLOAD_STORAGE_UNAVAILABLE() from exc

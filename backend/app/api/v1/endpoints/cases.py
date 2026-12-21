@@ -528,7 +528,7 @@ async def create_case(
     for photo_in in body.photos:
         if not storage.is_valid_key(photo_in.storage_key):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="storage_key が不正です。presign からやり直してください。",
             )
         photo = CasePhoto(
@@ -553,7 +553,7 @@ async def create_case(
         for photo_idx, photo_in in enumerate(item_in.photos):
             if not storage.is_valid_key(photo_in.storage_key):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="storage_key が不正です。presign からやり直してください。",
                 )
             photo = CasePhoto(

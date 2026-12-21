@@ -47,11 +47,11 @@ _UNSUPPORTED_FORMAT = http_exception_factory(
     detail="対応していないファイル形式です（jpeg / png / webp のみアップロードできます）。",
 )
 _TOO_LARGE = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="ファイルサイズが上限（10MB）を超えています。",
 )
 _NO_FILE = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="ファイルが指定されていません。",
 )
 _NOT_FOUND = http_exception_factory(

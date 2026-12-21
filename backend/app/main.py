@@ -23,6 +23,11 @@ from sqlalchemy import text
 from app.core.alert_middleware import ServerErrorAlertMiddleware
 from app.core.app_logging import configure_app_logging_from_env, install_log_redaction
 from app.core.error_summary import describe_exception
+from app.core.migration_log import (
+    read_migration_log,
+    redacted_migration_log_tail,
+    summarize_migration_log,
+)
 from app.api.v1.router import api_router
 from app.config import Settings, get_settings
 from app.core.client_ip import (
@@ -351,6 +356,20 @@ def _config_readiness(settings: Settings) -> dict[str, bool]:
     }
 
 
+def _diag_token_matches(request: Request, query_token: str | None, expected: str) -> bool:
+    """診断トークンの照合。``DIAG_TOKEN`` 未設定なら誰も一致しない（フェイルクローズ）。
+
+    ``X-Diag-Token`` ヘッダを優先し、``?token=`` は互換のために残す（クエリはプロキシ/CDN の
+    アクセスログや Referer に残りやすいため、ヘッダを推奨する）。比較は bytes で行う: str 同士の
+    ``hmac.compare_digest`` は非 ASCII で TypeError→500 になり、応答差が ``DIAG_TOKEN`` の設定有無を
+    漏らす（security review M-2）。
+    """
+    presented = request.headers.get("X-Diag-Token") or query_token or ""
+    return bool(expected) and hmac.compare_digest(
+        presented.encode("utf-8"), expected.encode("utf-8")
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """FastAPI アプリケーションを構築する。
 
@@ -488,7 +507,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "commit": commit, "storage": storage.backend_name()}
 
     @app.api_route("/readyz", methods=["GET", "HEAD"], tags=["System"], summary="レディネスチェック（DB到達性+スキーマ状態込み）")
-    async def readyz(token: str | None = None) -> JSONResponse:
+    async def readyz(request: Request, token: str | None = None) -> JSONResponse:
         """liveness(/health) と分離した readiness プローブ。
 
         DB へ実際に ``SELECT 1`` を投げて到達性を検証する（5 秒上限）。
@@ -599,78 +618,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "degraded_config": degraded_config,
         }
 
-        # スキーマ未達時のみ、start.sh が保存した直近の alembic 出力末尾を添付する
-        # （Render ログを読めない環境からの根本原因特定用）。接続文字列はリダクト。
-        # DIAG_TOKEN 設定時は ?token= の一致が必須（定数時間比較）。未設定時は
-        # β運用としてスキーマ未達の間のみ公開（インシデント時に認証系が死んで
-        # いても診断できることを優先する設計判断）。
-        # NOTE(security review M-2): hmac.compare_digest は非 ASCII/型不一致の
-        # str 同士を渡すと TypeError を送出しうる（?token=あ 等で 500 化し、かつ
-        # 「404（不一致）/500（非ASCII）/200（未設定）」の応答差が DIAG_TOKEN の
-        # 設定有無を外部に漏らすオラクルになる）。bytes 同士に揃えることで
-        # 型・長さによらず安全に比較する（モジュールレベルの ``hmac`` を使用。
-        # security review F-3: ファイル内でローカル import と混在させない）。
-        diag_allowed = not settings.diag_token or hmac.compare_digest(
-            (token or "").encode("utf-8"), settings.diag_token.encode("utf-8")
-        )
-        if not schema_ok and diag_allowed:
+        # スキーマ未達時のみ、start.sh が保存した直近の alembic 出力の要約を添付する
+        # （Render ログを読めない環境からの原因の切り分け用）。無認証には例外の型・リビジョン・
+        # 固定の分類だけを返し、生の出力の末尾は DIAG_TOKEN が一致した場合だけ返す
+        # （SQL・DETAIL の値・内部ホスト名が入りうるため。未設定なら誰にも返さない）。
+        if not schema_ok:
             try:
-                import re
-                from pathlib import Path
-
-                log_path = Path("/tmp/alembic-last.log")
-                if log_path.exists():
-                    tail_lines = log_path.read_text(errors="replace").splitlines()[-30:]
-                    redacted = [
-                        re.sub(r"postgres(?:ql)?(?:\+\w+)?://\S+", "[REDACTED_URL]", ln)
-                        for ln in tail_lines
-                    ]
-                    payload["migration_log_tail"] = redacted
-            except Exception:  # noqa: BLE001 -- 診断補助のため失敗は無視
-                pass
+                log_text = read_migration_log()
+                payload["migration_error_summary"] = summarize_migration_log(log_text)
+                if log_text is not None and _diag_token_matches(request, token, settings.diag_token):
+                    payload["migration_log_tail"] = redacted_migration_log_tail(log_text)
+            except Exception as exc:  # noqa: BLE001 -- 診断補助の失敗で 503 の応答を壊さない
+                logger.warning("readyz: マイグレーション出力の要約に失敗 - %s", describe_exception(exc))
 
         return JSONResponse(payload, status_code=200 if schema_ok else 503)
 
     @app.get(
         "/api/v1/_diag/client-ip",
         tags=["System"],
-        summary="クライアントIP解決の外形診断（TRUSTED_PROXY_HOPS実測用）",
+        summary="クライアントIP解決の外形診断（TRUSTED_PROXY_HOPS実測用・DIAG_TOKEN必須）",
+        include_in_schema=False,
     )
     async def diag_client_ip(request: Request, token: str | None = None) -> JSONResponse:
         """認証系レート制限の IP 軸が正しく機能するために必須の外形診断。
 
         本番で ``TRUSTED_PROXY_HOPS`` の正しさを実測するためのエンドポイント
-        （認証系レート制限 設計書 §2）。返すのは**呼び出し元自身の接続情報のみ**
-        で、他人の情報・秘密値は一切含めない。
+        （認証系レート制限 設計書 §2）。返すのは**呼び出し元自身の接続情報と
+        サーバの解決結果**で、他人の情報・秘密値は含めない。
 
-        **フィールド単位のゲート（security review M-1 対応）**: このエンドポイント
-        自体は常に到達可能にする（TRUSTED_PROXY_HOPS の実測に必要なため、
-        404 で完全に閉じない）。ただし返すフィールドは認可状態で変える:
-          - **常に返す**（無認証でも可）: ``xff_raw`` / ``xff_count`` /
-            ``resolved_ip`` / ``cf_connecting_ip`` / ``resolved_ip_scan`` /
-            ``scan_reason`` / ``scan_matches_hops``。いずれも「呼び出し元
-            自身の接続情報」（または、それから導出される呼び出し元自身のIP
-            の解決結果）の範囲に収まるため、無認証で返してよい（既存方針を
-            踏襲）。``resolved_ip_scan`` / ``scan_reason`` は
-            ``scan_client_ip_for_diagnostics``（**診断・ドリフト検知専用。
-            レート制限の判定には一切使わない**。app.core.client_ip モジュール
-            冒頭の「設計判断の履歴」参照）の結果であり、``scan_reason`` は
-            ``ClientIpResolution.reason``
-            （"ok"/"no_xff"/"empty_xff"/"invalid"/"all_trusted"）そのもの。
-          - **``DIAG_TOKEN`` が設定されていて ``?token=`` が一致した場合のみ
-            追加で返す**: ``peer``（内部プロキシ IP＝内部トポロジ）・
-            ``trusted_hops``（サーバ設定値）。``DIAG_TOKEN`` 未設定（＝本番の
-            現状のβ運用状態）では、この2項目は誰にも返さない（＝サーバ設定値
-            と内部トポロジを無認証で誰でも取得できてしまう問題への対処）。
+        **エンドポイント全体を ``DIAG_TOKEN`` 必須にする（security review
+        2026-08-04）。** フィールド単位のゲート（``peer``/``trusted_hops`` だけを
+        隠す）は無効だった: ``resolved_ip == parts[-trusted_hops]`` なので、
+        区別できる値を並べた ``X-Forwarded-For`` を送れば hops を逆算でき、
+        ``peer`` も ``xff_raw`` の末尾に現れる。
 
-        トークン比較は ``hmac.compare_digest`` に bytes を渡す（security review
-        M-2 対応。str 同士だと非 ASCII トークンで TypeError→500 になり、
-        「404/500/200」の応答差が DIAG_TOKEN の設定有無を漏らすオラクルに
-        なってしまうため）。
+        認可されない場合（``DIAG_TOKEN`` 未設定・不一致のいずれも）は、未定義パスと
+        同じ ``404 {"detail": "Not Found"}`` を返す（設定有無を区別させない）。
+        トークンは ``X-Diag-Token`` ヘッダ（推奨）か ``?token=`` で渡す。
+
+        ``resolved_ip_scan`` / ``scan_reason`` は
+        ``scan_client_ip_for_diagnostics``（**診断・ドリフト検知専用。レート制限の
+        判定には一切使わない**。app.core.client_ip 冒頭の「設計判断の履歴」参照）の
+        結果で、``scan_reason`` は ``ClientIpResolution.reason``
+        （"ok"/"no_xff"/"empty_xff"/"invalid"/"all_trusted"）そのもの。
         """
-        diag_authorized = bool(settings.diag_token) and hmac.compare_digest(
-            (token or "").encode("utf-8"), settings.diag_token.encode("utf-8")
-        )
+        if not _diag_token_matches(request, token, settings.diag_token):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
 
         # resolve_client_ip / RateLimitGuard と必ず同じ経路（get_xff_raw）で
         # ヘッダを取得する。個別に request.headers.get() を呼ぶと、重複XFF
@@ -700,10 +693,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # （app.core.client_ip.ClientIpResolution の docstring 参照）。
             "scan_reason": scan_resolution.reason,
             "scan_matches_hops": resolved_ip == resolved_ip_scan,
+            "peer": request.client.host if request.client else None,
+            "trusted_hops": settings.trusted_proxy_hops,
         }
-        if diag_authorized:
-            payload["peer"] = request.client.host if request.client else None
-            payload["trusted_hops"] = settings.trusted_proxy_hops
 
         return JSONResponse(payload)
 

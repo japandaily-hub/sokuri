@@ -121,7 +121,7 @@ async def create_reduction(
     original = txn.final_amount if txn.final_amount is not None else txn.initial_amount
     if body.requested_amount >= original:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="減額後の金額は現在の金額より小さい必要があります。",
         )
 

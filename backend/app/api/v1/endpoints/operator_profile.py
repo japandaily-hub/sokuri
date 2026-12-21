@@ -141,7 +141,7 @@ async def update_my_operator_profile(
 ) -> OperatorProfileOut:
     if not set(body.strong_categories).issubset(set(body.categories)):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="strong_categories は categories の部分集合である必要があります。",
         )
 
@@ -150,7 +150,7 @@ async def update_my_operator_profile(
     # bids.py の入札メッセージガードと同様の趣旨で作成時に拒否する。
     if contains_contact_info(body.intro_message):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="自己紹介文に連絡先（電話番号・メールアドレス）やURLは記載できません。",
         )
 

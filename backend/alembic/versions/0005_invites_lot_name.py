@@ -4,7 +4,7 @@ Revision ID: 0005_invites_lot_name
 Revises: 0005_auth_tables
 Create Date: 2026-06-15
 
-NOTE: 正典repo(C:\sokuri)では auth_tables の revision ID が "0005_auth_tables" のため
+NOTE: 正典repo(C:\\sokuri)では auth_tables の revision ID が "0005_auth_tables" のため
       down_revision をそれに合わせる（OneDrive作業コピー側の採番 "0004_auth_tables" との差異を吸収）。
 """
 
