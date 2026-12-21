@@ -280,7 +280,9 @@ async def user_signup(
     if existing is not None:
         raise _EMAIL_ALREADY_REGISTERED()
     # scrypt は他の要求を止めないようスレッドで回す。待ち時間が下の admin 判定と commit の
-    # 間に入らないよう、判定より前に計算する。
+    # 間に入らないよう、判定より前に計算する。順番待ちの間、DB 接続を持ち続けない
+    # （ここまでは読み取りだけなので commit で返す。同時登録は下の一意制約で拒否する）。
+    await session.commit()
     password_hash = await hash_password_async(body.password)
     # security review L-1対応: email は既に .lower() 済みだが、比較関数側と
     # 判定条件を一本化するため _is_listed_admin_email 経由で比較する。
@@ -388,6 +390,11 @@ async def user_login(
                 attempt.record_failure()
                 raise _LOGIN_FAILED()
             attempt.record_success()
+    # 順番待ちの間にパスワードの変更・再設定・退会があれば、古いハッシュでの一致を認めない
+    # （認めると、変更時刻より後に発行されたトークンになり失効の判定に掛からない）。
+    await session.refresh(user)
+    if user.password_hash != stored_hash or user.deleted_at is not None:
+        raise _LOGIN_FAILED()
     # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
     # リセット後に判定する（operator_login と同じ順序）。deps.py の
     # assert_user_not_suspended と同一の detail（security review L-2対応の
@@ -466,6 +473,14 @@ async def operator_signup(
     existing = await session.scalar(select(Operator).where(Operator.contact_email == email))
     if existing is not None:
         raise _EMAIL_ALREADY_REGISTERED()
+    # scrypt の順番待ちの間、DB 接続を持ち続けない（user_signup と同じ）。待っている間に
+    # 招待コードが使われていないかは、計算の後に読み直して確かめる。
+    await session.commit()
+    password_hash = await hash_password_async(body.password)
+    if invite is not None:
+        await session.refresh(invite)
+        if invite.used_at is not None:
+            raise _INVITE_CODE_UNAVAILABLE()
     # 招待コードの有無に関わらず pending で登録する（2026-09-25 ユーザー決定）。
     # 招待コード経由でも古物商許可証画像の提出（POST /operator/license-image）と
     # admin 承認（PATCH /admin/operators/{id}/verify。許可証未提出だと 409）を経て
@@ -477,7 +492,7 @@ async def operator_signup(
         contact_email=email,
         license_number=body.license_number,
         invite_code=body.invite_code or None,
-        password_hash=await hash_password_async(body.password),
+        password_hash=password_hash,
         vendor_status=vendor_status,
         verified_at=None,  # admin approveで更新
         agreed_terms_version=CURRENT_OPERATOR_TERMS_VERSION,
@@ -560,6 +575,10 @@ async def operator_login(
             # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
             # リセット後に判定する。
             attempt.record_success()
+    # 順番待ちの間の変更・退会を反映する（user_login と同じ）。
+    await session.refresh(operator)
+    if operator.password_hash != stored_hash or operator.deleted_at is not None:
+        raise _LOGIN_FAILED()
     # R3再レビュー Medium対応: 停止時の detail を独自の文字列で組み立てず、
     # deps.py の assert_operator_not_suspended（dict detail・SUSPENDED_ACCOUNT_DETAIL
     # 共用）に委譲する（user_login・LINE連携経路と契約を一本化する）。

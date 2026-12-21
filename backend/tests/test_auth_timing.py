@@ -16,12 +16,15 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.router import api_router
+from app.core import security
 from app.core.security import hash_password, hash_password_async, verify_password
+from app.db.models.invite import Invite
 from app.db.models.operator import Operator
 from app.db.models.user import User
 from app.db.session import get_session
@@ -204,6 +207,108 @@ async def test_only_one_scrypt_runs_at_a_time(monkeypatch: pytest.MonkeyPatch) -
     await asyncio.gather(*(hash_password_async(_PASSWORD) for _ in range(4)))
 
     assert max(peak) == 1
+
+
+async def _wait_until(condition: Any) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("条件が満たされなかった")
+
+
+def _waiters() -> int:
+    return security.SCRYPT_SLOT._lock.statistics().tasks_waiting
+
+
+async def test_scrypt_queue_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(security, "_SCRYPT_MAX_WAITERS", 2)
+    async with security.SCRYPT_SLOT:
+        waiting = [asyncio.create_task(hash_password_async(_PASSWORD)) for _ in range(2)]
+        await _wait_until(lambda: _waiters() == 2)
+        with pytest.raises(HTTPException) as busy:
+            await hash_password_async(_PASSWORD)
+        assert busy.value.status_code == 503
+        assert busy.value.headers == {"Retry-After": "5"}
+    assert len(await asyncio.gather(*waiting)) == 2
+
+
+@pytest.mark.parametrize("kind", ["user", "operator"])
+@pytest.mark.parametrize("change", ["password", "withdrawn"])
+async def test_change_while_waiting_for_scrypt_invalidates_the_login(
+    client: AsyncClient, db_session: AsyncSession, kind: str, change: str
+) -> None:
+    """順番待ちの間に再設定・退会が済んだら、古いパスワードの一致でトークンを出さない。"""
+    await _create_account(db_session, kind, hash_password(_PASSWORD))
+    model = User if kind == "user" else Operator
+    values = (
+        {"password_hash": hash_password("new-Passw0rd-1")}
+        if change == "password"
+        else {"deleted_at": datetime.now(timezone.utc)}
+    )
+    async with security.SCRYPT_SLOT:
+        login = asyncio.create_task(
+            client.post(_PATHS[kind], json={"email": _EMAIL, "password": _PASSWORD})
+        )
+        await _wait_until(lambda: _waiters() == 1)
+        await db_session.execute(
+            update(model).values(**values).execution_options(synchronize_session=False)
+        )
+        await db_session.commit()
+
+    assert (await login).status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/api/v1/auth/signup", "/api/v1/auth/operator/signup"])
+async def test_signup_does_not_hold_a_transaction_while_waiting(
+    client: AsyncClient, db_session: AsyncSession, path: str
+) -> None:
+    body = {
+        "email": "new@example.com",
+        "password": _PASSWORD,
+        "name": "登録 花子",
+        "agreed_terms": True,
+        "company_name": "登録テスト株式会社",
+        "license_number": "第123456789012号",
+        "agreed": True,
+    }
+    async with security.SCRYPT_SLOT:
+        signup = asyncio.create_task(client.post(path, json=body))
+        await _wait_until(lambda: _waiters() == 1 or signup.done())
+        assert not signup.done(), signup.result().text
+        assert not db_session.in_transaction()
+    assert (await signup).status_code == 201
+
+
+async def test_invite_used_while_waiting_is_rejected(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    db_session.add(Invite(code="INVITE-WAIT-1"))
+    await db_session.commit()
+    async with security.SCRYPT_SLOT:
+        signup = asyncio.create_task(
+            client.post(
+                "/api/v1/auth/operator/signup",
+                json={
+                    "email": "new@example.com",
+                    "password": _PASSWORD,
+                    "company_name": "登録テスト株式会社",
+                    "license_number": "第123456789012号",
+                    "invite_code": "INVITE-WAIT-1",
+                    "agreed": True,
+                },
+            )
+        )
+        await _wait_until(lambda: _waiters() == 1 or signup.done())
+        assert not signup.done(), signup.result().text
+        await db_session.execute(
+            update(Invite)
+            .values(used_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+        await db_session.commit()
+
+    assert (await signup).status_code == 403
 
 
 def test_login_handlers_do_not_verify_on_the_event_loop() -> None:

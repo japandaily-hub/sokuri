@@ -19,6 +19,7 @@ import jwt
 from anyio import to_thread
 
 from app.config import get_settings
+from app.core.http_errors import http_exception_factory
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,32 @@ _DUMMY_PASSWORD_HASH = f"scrypt${os.urandom(16).hex()}${os.urandom(64).hex()}"
 # 1 にしてあるのは回数制限のためでもある: ログインはこの枠を取ってから password_attempt の
 # 予約をするので、照合中の予約が別の照合の判定に数えられることがない（2以上にすると、
 # 正しいパスワードの同時ログインが 429 になりうる）。
-SCRYPT_SLOT = anyio.Lock()
+# 順番待ちには上限があり、超えたら 503 にする（正しいパスワードのログインは回数制限に
+# 数えないため、上限が無いと待ち行列が際限なく伸びる）。
+_SCRYPT_MAX_WAITERS = 30
+
+
+class _ScryptSlot:
+    """待ち人数に上限のあるロック（``async with`` で使う）。"""
+
+    def __init__(self) -> None:
+        self._lock = anyio.Lock()
+
+    async def __aenter__(self) -> None:
+        if self._lock.statistics().tasks_waiting >= _SCRYPT_MAX_WAITERS:
+            raise _SCRYPT_BUSY()
+        await self._lock.acquire()
+
+    async def __aexit__(self, *_exc_info: object) -> None:
+        self._lock.release()
+
+
+_SCRYPT_BUSY = http_exception_factory(
+    status_code=503,
+    detail="ただいま混み合っています。少し待ってから、もう一度お試しください。",
+    headers={"Retry-After": "5"},
+)
+SCRYPT_SLOT = _ScryptSlot()
 
 TokenType = Literal["user", "operator"]
 
