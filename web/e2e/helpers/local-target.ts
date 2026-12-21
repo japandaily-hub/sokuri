@@ -25,25 +25,27 @@
  * テストコードのどこにも書かない。{@link ALLOW_REMOTE_ENV} が "1" のときだけ、意図してローカル
  * 以外に向けるための脱出口として検査を外す。
  *
- * next dev 自身が使う接続先はここでは検査しない（E2E のプロセスの外で決まるため）。サーバー側
- * （NextAuth の authorize() 等）は web/src/lib/backend-api-base.ts が未設定時に本番へ落とさない
- * ことで塞ぎ、画面が使う NEXT_PUBLIC_API_URL は未設定なら web/src/lib/katadzuke-api.ts が例外に
- * する。設定された値そのものがローカルかどうかは web/.env.local を用意する人が確かめる
- * （docs/ops/e2e.md）。
+ * next dev 自身が使う接続先はここでは検査しない（E2E のプロセスの外で決まるため）。代わりに
+ * next dev 側が、web/src/lib/backend-api-base.ts の同じ許可リストで検査する: 起動時（web/next.config.ts）
+ * に API_URL・NEXT_PUBLIC_API_URL のどちらかがローカル以外なら起動せず、呼び出し時にも実際に使う
+ * 接続先を見る（KATAZUKE_ALLOW_REMOTE_API_IN_DEV=1 のときを除く）。未設定なら本番へは落とさず例外にする。
  *
- * local-target.test.mts から node --test で直接 import されるため、このファイルは import を
- * 持たない（依存ゼロ）。Node の型除去（type stripping）で実行できるよう、enum・namespace・
- * コンストラクタ引数プロパティは使わない。
+ * local-target.test.mts から node --test で直接 import されるため、import は依存ゼロの
+ * web/src/lib/backend-api-base.ts（許可リストの正本）だけにし、拡張子まで書く（Node の型除去は
+ * 拡張子を補わない）。同じ理由で enum・namespace・コンストラクタ引数プロパティは使わない。
  */
+
+import { LOOPBACK_HOSTNAMES } from "../../src/lib/backend-api-base.ts";
 
 /** process.env とテストから渡す素のオブジェクトの両方を受け付けるための型。 */
 type EnvLike = Readonly<Record<string, string | undefined>>;
 
 /**
  * ローカルスタックとみなすホスト名の許可リスト（WHATWG URL の hostname 表記。
- * IPv6 のループバックは角括弧付きの "[::1]" になる）。
+ * IPv6 のループバックは角括弧付きの "[::1]" になる）。開発時の API 接続先の検査と定義を揃えるため、
+ * web/src/lib/backend-api-base.ts の LOOPBACK_HOSTNAMES をそのまま使う（ここで別に定義しない）。
  */
-export const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const LOCAL_HOSTNAMES: ReadonlySet<string> = LOOPBACK_HOSTNAMES;
 
 /** "1" のときだけ接続先のローカル検査を外す環境変数名。 */
 export const ALLOW_REMOTE_ENV = "E2E_ALLOW_REMOTE";

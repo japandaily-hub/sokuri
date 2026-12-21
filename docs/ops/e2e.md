@@ -19,11 +19,17 @@ npx playwright install chromium
 サーバー側で `NEXT_PUBLIC_API_URL` より優先される）。Next は環境変数を「プロセスの環境変数（シェルで
 設定した値（PowerShell の `$env:API_URL=…` 等）と、OS のユーザー・システム環境変数）→
 `.env.development.local` → `.env.local` → `.env.development` → `.env`」の順に採るので、それらに
-`API_URL` / `NEXT_PUBLIC_API_URL` が残っていないことも確かめる。
+`API_URL` / `NEXT_PUBLIC_API_URL` が残っていないことも確かめる。ローカル（localhost / 127.0.0.1 / [::1]）
+以外の値が残っていると、`next dev` は起動時に
+`開発時の API 接続先 <変数名> がローカルではありません（<origin>）…` で止まる（`web/next.config.ts`。
+起動後に .env 系を書き換えた場合も、サーバー側の呼び出し時に `web/src/lib/backend-api-base.ts` が同じ文言で
+止める）。意図してステージング等の遠隔へ向けるときだけ `KATAZUKE_ALLOW_REMOTE_API_IN_DEV=1` を付ける
+（完全一致。起動時に警告を出してそのまま使う。この状態の `next dev` に E2E を流さないこと）。
 シード（`backend/seed_local_e2e.py`）と E2E は、リポジトリ直下の `test-room.jpg`（任意の室内写真）を読む。
 `.gitignore` 済みで新しい worktree には無いので、各自で置く（コミットしない。実写なら EXIF の位置情報を除く）。
-**接続先が未設定のまま `next dev` を起動しても本番 API へは落ちない**（未設定時に本番 API を使うのは
-本番ビルドだけ）。ログインは画面上「サーバーに接続できませんでした」になり、`next dev` のターミナルに
+**接続先が未設定のまま `next dev` を起動しても本番 API へは落ちない**（未設定時に本番 API を使う経路は
+どの環境にも無い。`next build` は `NEXT_PUBLIC_API_URL` が未設定だと開始時に失敗する）。ログインは画面上
+「サーバーに接続できませんでした」になり、`next dev` のターミナルに
 `[backend-api-base] バックエンド API の接続先（API_URL / NEXT_PUBLIC_API_URL）が未設定です…` が出る。
 `AUTH_SECRET` も無い場合は、それより手前で NextAuth が `MissingSecret` で止まる。
 
@@ -68,9 +74,10 @@ npx playwright show-trace test-results\<失敗したテスト>\trace.zip # 失�
 `@playwright/test` からの `request`・default の import を `web/eslint.config.mjs` で禁止している
 （baseURL は `playwright.config.ts` だけで決める）。検査の本体は
 `helpers/local-target.ts`。`E2E_ALLOW_REMOTE=1` を付けると検査を外すが、外した接続先（origin）を
-警告として表示する。ただし `next dev` 自身が使う接続先（サーバー側の NextAuth の `authorize()` 等と、
-画面が使う `NEXT_PUBLIC_API_URL` の両方）は4段では検査しないため、`web/.env.local` の接続先そのものを
-ローカルにしておくこと。
+警告として表示する。`next dev` 自身が使う接続先（サーバー側の NextAuth の `authorize()` 等と、
+画面が使う `NEXT_PUBLIC_API_URL` の両方）はこの4段では検査しないが、`next dev` 側が同じ許可リスト
+（`web/src/lib/backend-api-base.ts` の `LOOPBACK_HOSTNAMES`。`helpers/local-target.ts` もこれを import する）で
+起動時と呼び出し時に検査する（上の「前提」参照）。
 
 ## クリーンな状態から流す
 
@@ -114,7 +121,9 @@ $env:RL_CASE_CREATE_IP_MAX="200"; $env:RL_CASE_CREATE_ACCOUNT_MAX="200"
   （`localTargetGuard`）と、コンテキスト作成時の実効 `baseURL` を見る `context` fixture / `newE2EContext`
   の2段を持つ。
 - `local-target.ts` … 接続先がローカルスタックかどうかを検査する純関数（検査の本体）。上記4段の
-  検査はすべてここから import する。
+  検査はすべてここから import する。許可リストは自前で持たず、`web/src/lib/backend-api-base.ts` の
+  `LOOPBACK_HOSTNAMES`（next dev の接続先の検査と共有）を拡張子付き（`.ts`）で import する（node --test の
+  型除去は拡張子を補わないため。`tsconfig.json`・`e2e/tsconfig.json` の `allowImportingTsExtensions` はこのため）。
 - `local-target.test.mts` … 上記の回帰テスト（`node --test`。`playwright.config.ts` の
   `testMatch` を `**/*.spec.ts` に絞っているため Playwright の収集対象にもならない）。
 - `env.ts` … 接続先とテスト口座。**`backend/seed_local_e2e.py` の `ACCOUNTS` と 1:1 で同期させること。**
@@ -129,8 +138,8 @@ $env:RL_CASE_CREATE_IP_MAX="200"; $env:RL_CASE_CREATE_ACCOUNT_MAX="200"
 
 ## 設計方針（変更するときの約束）
 
-- **ローカル以外には向けない。** 接続先は許可リスト（localhost / 127.0.0.1 / ::1）で検査し、
-  本番のホスト名はテストコードに書かない。検査は4段（`playwright.config.ts` の読み込み時が
+- **ローカル以外には向けない。** 接続先は許可リスト（localhost / 127.0.0.1 / ::1。next dev の検査と同じ定義）で
+  検査し、本番のホスト名はテストコードに書かない。検査は4段（`playwright.config.ts` の読み込み時が
   主防御 → `helpers/test.ts` の worker fixture → コンテキスト作成時の `baseURL` → `Api.create()`）で
   重ねている（検査の本体は `helpers/local-target.ts`）。spec では baseURL を書かず、`@playwright/test` の
   `request`・default を import しない（eslint で禁止）。

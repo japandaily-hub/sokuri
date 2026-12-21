@@ -55,11 +55,6 @@ const KNOWN_HOSTS: Readonly<Record<string, KnownHost>> = {
     browserDirect: false,
     reason: "lib/line-link.ts のトークン交換（Vercel のサーバーから呼ぶ）",
   },
-  "sokuri-backend.onrender.com": {
-    vendor: "Render Services, Inc.",
-    browserDirect: false,
-    reason: "lib/backend-api-base.ts の本番 API（運営者のサーバー。Render の行で記載済み）",
-  },
   "sokuri.vercel.app": {
     vendor: "Vercel Inc.",
     browserDirect: false,
