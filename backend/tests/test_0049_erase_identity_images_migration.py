@@ -8,7 +8,7 @@ test_0048 と同じ理由（alembic の env.py が内部で ``asyncio.run()`` �
 - 審査待ちは rejected（理由付き・reviewed_at は入れない）になり、承認・却下済みは変わらない。
 - users.identity_status は pending だけ unverified に戻り、approved / rejected は変わらない。
 - 2回流しても同じ結果（冪等）。downgrade は何もしない（画像は戻らない）。
-- head が 0049 の単独チェーンで 0048 に連鎖し、リビジョン ID が 32 文字以内。
+- 履歴が単一の head で 0049 が 0048 に連鎖し、リビジョン ID が 32 文字以内。
 - VACUUM FULL は PostgreSQL でだけ、トランザクションの外（autocommit）で発行する。
 """
 
@@ -153,11 +153,12 @@ def test_0049_erases_images_keeps_rows_and_is_idempotent(tmp_path, monkeypatch):
         get_settings.cache_clear()
 
 
-def test_0049_is_the_single_head_chained_from_0048():
+def test_0049_is_chained_from_0048_on_a_single_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == [_REVISION]
+    # head そのものの固定は最新リビジョンのテスト（現在は test_0050_alert_states_migration.py）が持つ。
+    assert len(script.get_heads()) == 1
     rev = script.get_revision(_REVISION)
     assert rev.down_revision == _DOWN_REVISION
     # 過去の alembic_version VARCHAR(32) 全断障害の再発防止ガード。
