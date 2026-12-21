@@ -765,7 +765,7 @@ export default function CreateCasePage() {
                       ? "業者アカウントに切り替わっています。"
                       : "ログインが切れました。"}
                   </strong>
-                  写真と入力内容はこの画面に残っています。このタブは閉じたり再読み込みしたりしないでください。
+                  写真と入力内容はこの画面に残っています（ログインを確認できるまで、写真と番地は隠しています）。このタブは閉じたり再読み込みしたりしないでください。
                 </p>
                 <ol>
                   <li>「新しいタブでログインする」を押す（業者アカウントの表示が出たら、サインアウトする）</li>
@@ -797,7 +797,7 @@ export default function CreateCasePage() {
               <div>
                 <p>
                   <strong>最初とは別のアカウント（{maskEmail(draftIdentifier ?? "")}）でログインしています。</strong>
-                  続けると、撮った写真と入力内容は、このアカウントの出品になります。
+                  続けると、撮った写真と入力内容は、このアカウントの出品になります（選ぶまで、写真と番地は隠しています）。
                 </p>
                 <div className="relogin-actions">
                   <button type="button" className="btn btn-primary" onClick={continueWithCurrentAccount}>
