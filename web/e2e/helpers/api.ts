@@ -91,7 +91,7 @@ export interface OperatorSession {
   operatorId: string;
 }
 
-const PHOTO_PATH = path.resolve(__dirname, "..", "..", "..", "test-room.jpg");
+export const PHOTO_PATH = path.resolve(__dirname, "..", "..", "..", "test-room.jpg");
 
 /** レスポンスを検査して JSON を返す。想定外ステータスは本文つきで即座に失敗させる。 */
 async function expectJson<T>(res: APIResponse, ...codes: number[]): Promise<T> {

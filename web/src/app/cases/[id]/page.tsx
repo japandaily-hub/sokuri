@@ -874,7 +874,8 @@ export default function UserCaseDetailPage() {
                       ) : null}
                       <button
                         type="button"
-                        disabled={itemAnyBusy}
+                        // 進み具合と失敗の理由は1件ぶんしか持てないため、写真の追加は同時に1つの品物だけ。
+                        disabled={itemAnyBusy || uploadProgress !== null}
                         onClick={() => triggerAddPhoto(item.id)}
                         className={btnSecondary}
                       >

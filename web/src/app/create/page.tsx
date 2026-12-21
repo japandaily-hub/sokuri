@@ -115,6 +115,8 @@ export default function CreateCasePage() {
   const [draftRestored, setDraftRestored] = useState(false);
   // 復元は最初の1回だけ。再ログインで画面の入力を保存済みの下書きに巻き戻さない。
   const draftRestoredOnceRef = useRef(false);
+  // 最初とは別のアカウントに切り替わり、続けるかどうかをまだ選んでいない（共用端末で前の人の内容を渡さない）。
+  const [accountChanged, setAccountChanged] = useState(false);
   useEffect(() => {
     if (sessionStatus === "loading") return;
     let cancelled = false;
@@ -159,7 +161,7 @@ export default function CreateCasePage() {
     setDraftReady(true);
   }
   useEffect(() => {
-    if (!draftReady || draftKey === null) return;
+    if (!draftReady || draftKey === null || accountChanged) return;
     try {
       const draft: CreateDraft = { purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator };
       if (isDefaultDraft(draft, DRAFT_DEFAULTS)) {
@@ -170,7 +172,7 @@ export default function CreateCasePage() {
     } catch (storageError) {
       console.warn("[create] 下書きを保存できませんでした", storageError);
     }
-  }, [draftReady, draftKey, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
+  }, [draftReady, draftKey, accountChanged, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
 
   // r10-review M5 是正: 403 を一律セッション切れ扱いすると account_suspended（利用停止）の
   // ケースが誤案内になるため、専用フラグで案内文を出し分ける。
@@ -489,9 +491,11 @@ export default function CreateCasePage() {
   const [keepOnPage, setKeepOnPage] = useState(false);
   const needsRelogin = authAction === "relogin" || (authAction === "redirect" && keepOnPage);
   // 案内はページの上部にある。下の送信ボタンを見ていても気付けるようにする。
+  // 本人か確かめられるまで、写真と番地は隠す（入力自体は残す）。
+  const contentHidden = needsRelogin || accountChanged;
   useEffect(() => {
-    if (needsRelogin) window.scrollTo({ top: 0 });
-  }, [needsRelogin]);
+    if (contentHidden) window.scrollTo({ top: 0 });
+  }, [contentHidden]);
   useEffect(() => {
     if (authAction === "relogin") setKeepOnPage(true);
     if (authAction === "ok") {
@@ -525,7 +529,6 @@ export default function CreateCasePage() {
   // ログインし直したら古い案内を消す。別のアカウントなら、前のアカウントで送った写真は送り直す。
   const ownerEmailRef = useRef<string | null>(null);
   const lastEmailRef = useRef<string | null>(null);
-  const [accountChanged, setAccountChanged] = useState(false);
   useEffect(() => {
     if (authAction !== "ok" || !draftIdentifier) return;
     ownerEmailRef.current ??= draftIdentifier;
@@ -544,6 +547,17 @@ export default function CreateCasePage() {
       setError(null);
     }
   }, [token, rejectedToken]);
+
+  /** 別のアカウントのまま、この内容で出品を続ける。 */
+  function continueWithCurrentAccount() {
+    ownerEmailRef.current = draftIdentifier;
+    setAccountChanged(false);
+  }
+  /** 前のアカウントの入力を捨てて離れる（写真・入力はこの画面のメモリにしか無い）。 */
+  function discardPreviousInput() {
+    allowLeaveRef.current = true;
+    router.push("/mypage");
+  }
 
   /**
    * backend が 401 を返したときの後始末。失効したセッションを画面を移さずに終了する
@@ -565,7 +579,7 @@ export default function CreateCasePage() {
   }
 
   async function submit() {
-    if (!token || needsRelogin) return;
+    if (!token || contentHidden) return;
     setSubmitting(true);
     setError(null);
     setAccountSuspended(false);
@@ -705,7 +719,7 @@ export default function CreateCasePage() {
   const looseVisible = showLooseSection || loosePhotos.length > 0;
 
   return (
-    <div className="create-page flow-bg">
+    <div className={`create-page flow-bg${contentHidden ? " content-hidden" : ""}`}>
       {/* flow-header */}
       <div className="flow-header">
         <div className="flow-header-inner">
@@ -778,11 +792,22 @@ export default function CreateCasePage() {
               </div>
             </div>
           ) : accountChanged ? (
-            <div className="hint-banner" role="alert">
+            <div id="create-account-changed" className="hint-banner relogin-banner" role="alert">
               <Ic name="lock" className="hint-ic" />
-              <span>
-                最初とは別のアカウント（{maskEmail(draftIdentifier ?? "")}）でログインしています。このまま出品すると、このアカウントの出品になります。
-              </span>
+              <div>
+                <p>
+                  <strong>最初とは別のアカウント（{maskEmail(draftIdentifier ?? "")}）でログインしています。</strong>
+                  続けると、撮った写真と入力内容は、このアカウントの出品になります。
+                </p>
+                <div className="relogin-actions">
+                  <button type="button" className="btn btn-primary" onClick={continueWithCurrentAccount}>
+                    このアカウントで続ける
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={discardPreviousInput}>
+                    写真と入力を破棄する
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
           {preparing ? (
@@ -1082,7 +1107,7 @@ export default function CreateCasePage() {
                 </div>
                 <div className="field">
                   <label htmlFor="create-address">番地・建物名・部屋番号<span className="opt">任意・業者決定後に開示</span></label>
-                  <input id="create-address" type="text" maxLength={200} value={addressDetail} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
+                  <input id="create-address" type="text" maxLength={200} value={contentHidden ? "" : addressDetail} disabled={contentHidden} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
                 </div>
                 <div className="field-row">
                   <div className="field">
@@ -1132,7 +1157,7 @@ export default function CreateCasePage() {
                   ],
                   ["利用目的", purpose],
                   ["エリア", `${prefecture} ${city}`],
-                  ["番地・建物名・部屋番号", addressDetail || "（未入力・任意）"],
+                  ["番地・建物名・部屋番号", contentHidden && addressDetail ? "（非表示）" : addressDetail || "（未入力・任意）"],
                   ["住居", `${housingType} / ${floorPlan}`],
                   ["階数", floorNumber ? `${floorNumber}階` : "（未入力）"],
                   ["エレベーター", hasElevator ? "あり" : "（チェックなし）"],
@@ -1229,7 +1254,7 @@ export default function CreateCasePage() {
                   </button>
                 )
               ) : (
-                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting || needsRelogin} aria-describedby={needsRelogin ? "create-relogin" : undefined}>
+                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting || contentHidden} aria-describedby={needsRelogin ? "create-relogin" : accountChanged ? "create-account-changed" : undefined}>
                   {submitting ? (
                     <><span className="spinning">↻</span> {progress || "送信中…"}</>
                   ) : (

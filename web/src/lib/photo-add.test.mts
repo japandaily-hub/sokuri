@@ -29,5 +29,6 @@ describe("photoRejectReason / describeSkippedPhotos", () => {
     assert.match(text, /x\.heic/);
     assert.match(text, /ほか1枚/);
     assert.match(text, /3枚は追加されません/);
+    assert.doesNotMatch(describeSkippedPhotos([{ name: "z", reason: "もう一度お試しください。" }], 0, "12枚") ?? "", /。。/);
   });
 });

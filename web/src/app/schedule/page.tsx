@@ -179,23 +179,17 @@ function SchedulePageInner() {
 
   const monthLabel = `${viewYear}年${viewMonth + 1}月`;
 
+  // 更新関数の中から別の state を更新しない（関数が2回呼ばれると年が2つ進む）。
+  function shiftMonth(delta: number) {
+    const target = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(target.getFullYear());
+    setViewMonth(target.getMonth());
+  }
   function gotoPrevMonth() {
-    setViewMonth((m) => {
-      if (m <= 0) {
-        setViewYear((y) => y - 1);
-        return 11;
-      }
-      return m - 1;
-    });
+    shiftMonth(-1);
   }
   function gotoNextMonth() {
-    setViewMonth((m) => {
-      if (m >= 11) {
-        setViewYear((y) => y + 1);
-        return 0;
-      }
-      return m + 1;
-    });
+    shiftMonth(1);
   }
 
   function selectDay(cell: { key: string; day: number; dow: number }) {

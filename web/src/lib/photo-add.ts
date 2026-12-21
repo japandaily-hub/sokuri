@@ -54,7 +54,7 @@ export function describeSkippedPhotos(
   if (rejected.length > 0) {
     const [first] = rejected;
     const others = rejected.length > 1 ? `ほか${rejected.length - 1}枚も追加できませんでした。` : "";
-    parts.push(`「${first.name}」は追加できませんでした: ${first.reason}。${others}`);
+    parts.push(`「${first.name}」は追加できませんでした: ${first.reason.replace(/。$/, "")}。${others}`);
   }
   if (overLimit > 0) parts.push(`上限（${limitLabel}）のため、${overLimit}枚は追加されませんでした。`);
   return parts.length > 0 ? parts.join(" ") : null;

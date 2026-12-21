@@ -75,6 +75,22 @@ def _auth_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [record for record in caplog.records if record.name == _AUTH_LOGGER]
 
 
+def _on_saving_commit(session: AsyncSession, action):
+    """登録の保存の commit だけを ``action`` に差し替える。
+
+    1回目の commit は、scrypt の順番待ちの前に接続を返すためのもの（保存するものは無い）。
+    """
+    real_commit = session.commit
+    calls = 0
+
+    async def _commit() -> None:
+        nonlocal calls
+        calls += 1
+        await (real_commit() if calls == 1 else action())
+
+    return _commit
+
+
 # ──────────────── user_signup ────────────────
 
 
@@ -85,7 +101,7 @@ async def test_user_signup_concurrent_duplicate_email_returns_the_precheck_409_o
     caplog: pytest.LogCaptureFixture,
 ):
     fields = unique_violation_fields("users", "uq_users_email", "email", PROBE_EMAIL)
-    monkeypatch.setattr(db_session, "commit", failing(pg_server_error(fields)))
+    monkeypatch.setattr(db_session, "commit", _on_saving_commit(db_session, failing(pg_server_error(fields))))
     with caplog.at_level(logging.WARNING, logger=_AUTH_LOGGER):
         r = await client.post(
             "/api/v1/auth/signup", json={"agreed_terms": True, "email": PROBE_EMAIL, "password": "password123", "name": PROBE_NAME}
@@ -122,7 +138,7 @@ async def test_user_signup_concurrent_duplicate_email_returns_409_on_sqlite(
         )
         await real_commit()
 
-    monkeypatch.setattr(db_session, "commit", _commit_after_the_first_signup)
+    monkeypatch.setattr(db_session, "commit", _on_saving_commit(db_session, _commit_after_the_first_signup))
     r = await client.post(
         "/api/v1/auth/signup", json={"agreed_terms": True, "email": email, "password": "password123", "name": "後発"}
     )
@@ -137,13 +153,13 @@ async def test_user_signup_other_integrity_errors_stay_500(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
     """一意制約（users.email）以外の違反は 409 に偽装せず、障害として 500 のまま。"""
-    monkeypatch.setattr(db_session, "commit", failing(pg_server_error(CHECK_ROW_FIELDS)))
+    monkeypatch.setattr(db_session, "commit", _on_saving_commit(db_session, failing(pg_server_error(CHECK_ROW_FIELDS))))
     r = await client.post(
         "/api/v1/auth/signup", json={"agreed_terms": True, "email": PROBE_EMAIL, "password": "password123", "name": PROBE_NAME}
     )
     assert r.status_code == 500
     other_unique = unique_violation_fields("users", "ix_users_line_user_id", "line_user_id", PROBE_LINE_USER_ID)
-    monkeypatch.setattr(db_session, "commit", failing(pg_server_error(other_unique)))
+    monkeypatch.setattr(db_session, "commit", _on_saving_commit(db_session, failing(pg_server_error(other_unique))))
     r = await client.post(
         "/api/v1/auth/signup", json={"agreed_terms": True, "email": PROBE_EMAIL, "password": "password123", "name": PROBE_NAME}
     )
@@ -182,7 +198,10 @@ async def test_operator_signup_concurrent_duplicates_return_the_precheck_respons
     expected_body: dict,
     failing_step: str,
 ):
-    monkeypatch.setattr(db_session, failing_step, failing(pg_server_error(fields)))
+    fail = failing(pg_server_error(fields))
+    monkeypatch.setattr(
+        db_session, failing_step, _on_saving_commit(db_session, fail) if failing_step == "commit" else fail
+    )
     with caplog.at_level(logging.WARNING, logger=_AUTH_LOGGER):
         r = await client.post("/api/v1/auth/operator/signup", json=_OPERATOR_SIGNUP)
     assert r.status_code == status_code, r.text
