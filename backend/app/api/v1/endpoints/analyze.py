@@ -87,7 +87,7 @@ async def analyze(
     except ImageInputError as exc:
         # 利用者が送った画像に起因するもの（固定文言）だけ、メッセージをそのまま返す。
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
     except ValueError as exc:
@@ -101,7 +101,7 @@ async def analyze(
             str(exc)[:200],
         )
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=_ANALYZE_FAILED_DETAIL,
         ) from exc
     except GenAIAPIError as exc:

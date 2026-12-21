@@ -288,7 +288,7 @@ async def add_case_item_photo(
 
     if not storage.is_valid_key(body.storage_key):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="storage_key が不正です。presign からやり直してください。",
         )
     try:
@@ -302,12 +302,12 @@ async def add_case_item_photo(
         )
     if len(item.photos) >= MAX_PHOTOS_PER_ITEM:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"品物1点あたりの写真枚数が上限（{MAX_PHOTOS_PER_ITEM}枚）に達しています。",
         )
     if len(case.photos) >= MAX_PHOTOS_PER_CASE:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"案件全体の写真枚数が上限（{MAX_PHOTOS_PER_CASE}枚）に達しています。",
         )
 
