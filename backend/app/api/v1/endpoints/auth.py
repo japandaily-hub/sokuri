@@ -34,10 +34,11 @@ from app.core.http_errors import http_exception_factory
 from app.core.masking import mask_email
 from app.core.security import (
     REAUTH_PURPOSE_LINE_LINK,
+    SCRYPT_SLOT,
     create_access_token,
     decode_access_token,
-    hash_password,
-    verify_password,
+    hash_password_async,
+    verify_password_async,
 )
 from app.db.models.invite import Invite
 from app.db.models.operator import Operator
@@ -278,6 +279,9 @@ async def user_signup(
     existing = await session.scalar(select(User).where(User.email == email))
     if existing is not None:
         raise _EMAIL_ALREADY_REGISTERED()
+    # scrypt は他の要求を止めないようスレッドで回す。待ち時間が下の admin 判定と commit の
+    # 間に入らないよう、判定より前に計算する。
+    password_hash = await hash_password_async(body.password)
     # security review L-1対応: email は既に .lower() 済みだが、比較関数側と
     # 判定条件を一本化するため _is_listed_admin_email 経由で比較する。
     # N-1（Critical）対応: signup 時の admin 付与は「DB に有効な role=admin の
@@ -296,7 +300,7 @@ async def user_signup(
     )
     user = User(
         email=email,
-        password_hash=hash_password(body.password),
+        password_hash=password_hash,
         name=body.name,
         role=role,
         agreed_terms_version=CURRENT_USER_TERMS_VERSION,
@@ -370,19 +374,20 @@ async def user_login(
     ctx.check_account(rl_account_key)
 
     user = await session.scalar(select(User).where(User.email == email))
-    # 照合は password_attempt の枠の中で行い、枠の中には await を置かない。枠に入るときに
-    # IP軸・アカウント軸の上限を判定し、失敗の記録までを同じ同期区間で確定させる
-    # （上の peek だけで照合すると、DB 照会の await の間に同時に届いた要求がどれも
-    # peek を通り、上限を超えて照合できる＝セキュリティレビュー M-3）。
-    with ctx.password_attempt(rl_account_key) as attempt:
-        if (
-            user is None
-            or user.password_hash is None
-            or not verify_password(body.password, user.password_hash)
-        ):
-            attempt.record_failure()
-            raise _LOGIN_FAILED()
-        attempt.record_success()
+    # 照合の順番待ちの間、DB 接続を持ち続けない（読み取りだけなので commit で返す）。
+    await session.commit()
+    stored_hash = user.password_hash if user is not None else None
+    # 照合は password_attempt の枠の中で行う。枠に入るときに IP軸・アカウント軸の上限を
+    # 予約つきで判定する（上の peek だけで照合すると、await の間に同時に届いた要求がどれも
+    # peek を通り、上限を超えて照合できる＝セキュリティレビュー M-3）。枠の中の await は
+    # 照合だけで、SCRYPT_SLOT を先に取るため予約が別の照合の判定に数えられることはない。
+    # 不在・パスワード未設定でも scrypt を同じく1回回す（応答時間で登録の有無を見せない）。
+    async with SCRYPT_SLOT:
+        with ctx.password_attempt(rl_account_key) as attempt:
+            if not await verify_password_async(body.password, stored_hash) or user is None:
+                attempt.record_failure()
+                raise _LOGIN_FAILED()
+            attempt.record_success()
     # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
     # リセット後に判定する（operator_login と同じ順序）。deps.py の
     # assert_user_not_suspended と同一の detail（security review L-2対応の
@@ -472,7 +477,7 @@ async def operator_signup(
         contact_email=email,
         license_number=body.license_number,
         invite_code=body.invite_code or None,
-        password_hash=hash_password(body.password),
+        password_hash=await hash_password_async(body.password),
         vendor_status=vendor_status,
         verified_at=None,  # admin approveで更新
         agreed_terms_version=CURRENT_OPERATOR_TERMS_VERSION,
@@ -543,20 +548,18 @@ async def operator_login(
             Operator.contact_email == email, Operator.deleted_at.is_(None)
         )
     )
-    # 照合は password_attempt の枠の中で行い、枠の中には await を置かない（理由は
-    # user_login と同じ。DB 照会の await の後で上限を判定し、記録まで同じ同期区間で確定）。
-    with ctx.password_attempt(rl_account_key) as attempt:
-        if (
-            operator is None
-            or operator.password_hash is None
-            or not verify_password(body.password, operator.password_hash)
-        ):
-            attempt.record_failure()
-            raise _LOGIN_FAILED()
-        # パスワード照合の成功をレート制限上の「成功」境界とする（アカウント軸をリセット）。
-        # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
-        # リセット後に判定する。
-        attempt.record_success()
+    await session.commit()
+    stored_hash = operator.password_hash if operator is not None else None
+    # 照合の枠・順番待ち・不在時の扱いは user_login と同じ。
+    async with SCRYPT_SLOT:
+        with ctx.password_attempt(rl_account_key) as attempt:
+            if not await verify_password_async(body.password, stored_hash) or operator is None:
+                attempt.record_failure()
+                raise _LOGIN_FAILED()
+            # パスワード照合の成功をレート制限上の「成功」境界とする（アカウント軸をリセット）。
+            # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
+            # リセット後に判定する。
+            attempt.record_success()
     # R3再レビュー Medium対応: 停止時の detail を独自の文字列で組み立てず、
     # deps.py の assert_operator_not_suspended（dict detail・SUSPENDED_ACCOUNT_DETAIL
     # 共用）に委譲する（user_login・LINE連携経路と契約を一本化する）。

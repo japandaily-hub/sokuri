@@ -873,6 +873,11 @@ class PasswordAttempt:
     上限は守られる（予約が見えるようになり、照合中の分だけ早めに 429 になる）ので、
     照合を ``asyncio.to_thread`` 等へ移す場合も、この枠の中で行えば M-3 は再発しない。
 
+    ログイン（user_login・operator_login）は照合をスレッドで行うため枠の中に ``await`` が
+    ある。``app.core.security.SCRYPT_SLOT``（同時に1つ）を取ってから枠を開くので、予約が
+    別の照合の判定に数えられることはない。ただし枠の外の peek（ガード・``check_account``）は
+    照合中の1件を数えるため、失敗が上限の1つ手前のときだけ、同時の要求が 429 になりうる。
+
     緊急停止スイッチ（RATE_LIMIT_ENABLED=false）のときは ``NoopRateLimitContext`` が
     ``_NoopPasswordAttempt`` を返し、ストアに一切触れない。
     """
