@@ -6,7 +6,18 @@ import {
   classifyBidPosition,
   formatBidAmountWithUnit,
   isBidMessageWithinLimit,
+  validateBidInput,
 } from "./bid-input.ts";
+
+test("入札の入力検査は欄ごとに誤りを返す", () => {
+  assert.deepEqual(validateBidInput("50000", ""), { value: 50000, amountError: null, messageError: null });
+  for (const bad of ["", "999", "1500", "100001000", "abc"]) {
+    assert.ok(validateBidInput(bad, "").amountError, bad);
+  }
+  assert.ok(validateBidInput("50000", "", 50000).amountError);
+  assert.equal(validateBidInput("51000", "", 50000).amountError, null);
+  assert.ok(validateBidInput("50000", "あ".repeat(MESSAGE_MAX_CHARS + 1)).messageError);
+});
 
 test("コードポイントで数える（絵文字は1）", () => {
   assert.equal(countChars("あいう"), 3);
