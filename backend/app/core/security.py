@@ -8,18 +8,34 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
+import anyio
 import jwt
+from anyio import to_thread
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
+
+# 照合する相手が無い（アカウント不在・パスワード未設定・保存形式の不正）ときに使うダミー。
+# 形式と長さは本物と同じなので照合の計算量も同じになる。ダイジェストは乱数そのもので、
+# どのパスワードとも一致しない（起動時に scrypt を回す必要も無い）。
+_DUMMY_PASSWORD_HASH = f"scrypt${os.urandom(16).hex()}${os.urandom(64).hex()}"
+
+# ワーカースレッドで scrypt を回せるのは、プロセス全体で同時に1つ（1回あたり約16MBを使う）。
+# 1 にしてあるのは回数制限のためでもある: ログインはこの枠を取ってから password_attempt の
+# 予約をするので、照合中の予約が別の照合の判定に数えられることがない（2以上にすると、
+# 正しいパスワードの同時ログインが 429 になりうる）。
+SCRYPT_SLOT = anyio.Lock()
 
 TokenType = Literal["user", "operator"]
 
@@ -33,22 +49,47 @@ def hash_password(password: str) -> str:
     return f"scrypt${salt.hex()}${digest.hex()}"
 
 
-def verify_password(password: str, stored: str) -> bool:
-    """保存形式の文字列と平文を比較する（定数時間比較）。"""
+def _parse_password_hash(stored: str) -> tuple[bytes, bytes] | None:
+    """保存形式を (salt, digest) に分解する。形式不正・未知のアルゴリズムは None。"""
     try:
         algo, salt_hex, hash_hex = stored.split("$", 2)
         if algo != "scrypt":
-            return False
-        digest = hashlib.scrypt(
-            password.encode("utf-8"),
-            salt=bytes.fromhex(salt_hex),
-            n=_SCRYPT_N,
-            r=_SCRYPT_R,
-            p=_SCRYPT_P,
-        )
-        return hmac.compare_digest(digest.hex(), hash_hex)
+            return None
+        # digest も bytes に直してから比較する（str のままだと非 ASCII 混入時に
+        # compare_digest が TypeError になり、そのアカウントだけ 500 になる）。
+        return bytes.fromhex(salt_hex), bytes.fromhex(hash_hex)
     except (ValueError, AttributeError):
-        return False
+        return None
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    """保存形式の文字列と平文を比較する（定数時間比較）。
+
+    ``stored`` が None（アカウント不在・パスワード未設定）や形式不正でも、scrypt を
+    必ず1回実行してから False を返す。すぐに返すと応答時間の差で登録の有無が分かる。
+    """
+    parsed = None if stored is None else _parse_password_hash(stored)
+    if stored is not None and parsed is None:
+        logger.error("verify_password: 保存形式が不正なパスワードハッシュを検出しました")
+    salt, expected = parsed or _parse_password_hash(_DUMMY_PASSWORD_HASH)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P
+    )
+    return hmac.compare_digest(digest, expected) and parsed is not None
+
+
+async def verify_password_async(password: str, stored: str | None) -> bool:
+    """``verify_password`` をワーカースレッドで実行する（イベントループを塞がない）。
+
+    呼び出し側が ``async with SCRYPT_SLOT:`` を持った状態で呼ぶこと。
+    """
+    return await to_thread.run_sync(verify_password, password, stored)
+
+
+async def hash_password_async(password: str) -> str:
+    """``hash_password`` をワーカースレッドで実行する（``SCRYPT_SLOT`` はここで取る）。"""
+    async with SCRYPT_SLOT:
+        return await to_thread.run_sync(hash_password, password)
 
 
 def create_access_token(

@@ -61,6 +61,11 @@ def _assume_utc_if_naive(value: datetime) -> datetime:
 UtcDatetime = Annotated[datetime, AfterValidator(_assume_utc_if_naive)]
 
 
+# 照合する側のパスワードの長さ上限。登録・変更・再設定の上限（128字）と同じなので、正しい
+# パスワードは弾かれない。未認証で必ず照合が走るため、巨大な入力は照合の前に 422 にする。
+_PASSWORD_MAX_LENGTH = 128
+
+
 class UserSignupRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -88,7 +93,7 @@ CURRENT_USER_TERMS_VERSION = "2026-10-06"
 
 class UserLoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
 
 
 # 業者向け利用規約・プライバシーポリシーの現行バージョン。
@@ -110,7 +115,7 @@ class OperatorSignupRequest(BaseModel):
 
 class OperatorLoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
 
 
 class LineExchangeRequest(BaseModel):
@@ -302,7 +307,7 @@ class UserNotificationSettingsUpdateRequest(BaseModel):
 
 
 class PasswordChangeRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
     new_password: str = Field(min_length=8, max_length=128)
 
 
@@ -353,7 +358,7 @@ class PasswordResetConfirmResponse(BaseModel):
 
 
 class ReauthTokenRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
 
 
 class ReauthTokenResponse(BaseModel):
@@ -362,11 +367,11 @@ class ReauthTokenResponse(BaseModel):
 
 
 class LineLinkUnlinkRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
 
 
 class AccountDeleteRequest(BaseModel):
-    password: str | None = None
+    password: str | None = Field(default=None, max_length=_PASSWORD_MAX_LENGTH)
     confirm: bool
 
 
@@ -383,7 +388,7 @@ class OperatorAccountDeleteRequest(BaseModel):
     ``str | None`` にはしない）。
     """
 
-    password: str
+    password: str = Field(max_length=_PASSWORD_MAX_LENGTH)
 
 
 # ──────────────────────────── マイページ: 住所 ────────────────────────────
@@ -480,7 +485,7 @@ class UserBankAccountUpdateRequest(BaseModel):
     # 攻撃に直結するため再認証を必須にする（security review H-1）。パスワード未設定
     # （LINEログイン専用）ユーザーは JWT 自体が LINE 認証由来であるため免除する
     # （users.py 側で user.password_hash の有無により必須/免除を分岐する）。
-    current_password: str | None = None
+    current_password: str | None = Field(default=None, max_length=_PASSWORD_MAX_LENGTH)
 
     @field_validator("account_number")
     @classmethod
@@ -502,7 +507,7 @@ class UserBankAccountUpdateRequest(BaseModel):
 class UserBankAccountDeleteRequest(BaseModel):
     """振込先口座の削除。current_password の要否は PUT と同じ（security review H-1）。"""
 
-    current_password: str | None = None
+    current_password: str | None = Field(default=None, max_length=_PASSWORD_MAX_LENGTH)
 
 
 # ──────────────────────────── 写真アップロード ────────────────────────────

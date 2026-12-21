@@ -14,7 +14,7 @@ HTTP 経由のテストは、``get_session`` を差し替えて、各要求の�
 
 後半は、ストアの予約（``reserve``／``release``）と照合の枠（``PasswordAttempt``）の単体テスト、
 および枠の使い方の約束を構文木で固定するメタガード（失敗のみカウントのスコープは必ず枠で
-照合する・枠の中に ``await`` を置かない）。
+照合する・枠の中の ``await`` は ``SCRYPT_SLOT`` を持った状態での照合だけ）。
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ from app.api.rate_limit_deps import (
     _apply_ip_axis,
     get_rate_limiter,
 )
-from app.api.v1.endpoints import auth as auth_endpoint
 from app.api.v1.router import api_router
+from app.core import security
 from app.core.rate_limit import InMemoryRateLimitStore, RateLimiter, RateLimitRule
 from app.db.session import get_session
 from tests.test_rate_limit import FakeClock
@@ -146,15 +146,16 @@ def _statuses(responses: list[httpx.Response]) -> Counter[int]:
 
 @pytest.fixture
 def verify_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """auth.py の ``verify_password`` の呼び出し（＝実際に照合した回数）を記録する。"""
+    """ログインの ``verify_password`` の呼び出し（＝実際に照合した回数）を記録する。"""
     calls: list[str] = []
-    real_verify = auth_endpoint.verify_password
+    real_verify = security.verify_password
 
-    def counting_verify(password: str, stored: str) -> bool:
+    def counting_verify(password: str, stored: str | None) -> bool:
         calls.append(password)
         return real_verify(password, stored)
 
-    monkeypatch.setattr(auth_endpoint, "verify_password", counting_verify)
+    # verify_password_async は呼ぶたびに security モジュールの verify_password を引く。
+    monkeypatch.setattr(security, "verify_password", counting_verify)
     return calls
 
 
@@ -789,15 +790,41 @@ def _password_attempt_blocks(function: ast.AsyncFunctionDef | ast.FunctionDef) -
     return blocks
 
 
-def _awaits_inside(block: ast.With) -> list[int]:
-    """枠の本体にある await（入れ子の関数定義の中は実行されないので除く）の行番号。"""
+_VERIFY_NAMES = ("verify_password", "verify_password_async")
+
+
+def _slotted_nodes(function: ast.AsyncFunctionDef | ast.FunctionDef) -> set[int]:
+    """``async with SCRYPT_SLOT:`` の中にあるノードの id。"""
+    return {
+        id(child)
+        for node in ast.walk(function)
+        if isinstance(node, ast.AsyncWith)
+        and any(
+            isinstance(item.context_expr, ast.Name) and item.context_expr.id == "SCRYPT_SLOT"
+            for item in node.items
+        )
+        for statement in node.body
+        for child in ast.walk(statement)
+    }
+
+
+def _awaits_inside(block: ast.With, *, slotted: bool = False) -> list[int]:
+    """枠の本体にある await（入れ子の関数定義の中は実行されないので除く）の行番号。
+    ``slotted``（枠全体が SCRYPT_SLOT の中）のときは照合の await だけを許す。"""
     lines: list[int] = []
     pending: list[ast.AST] = list(block.body)
     while pending:
         node = pending.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             continue
-        if isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)):
+        allowed = (
+            slotted
+            and isinstance(node, ast.Await)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "verify_password_async"
+        )
+        if isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)) and not allowed:
             lines.append(node.lineno)
         if isinstance(node, ast.comprehension) and node.is_async:
             lines.append(node.iter.lineno)
@@ -859,12 +886,11 @@ class TestPasswordAttemptPlacementGuard:
             if not isinstance(function, ast.AsyncFunctionDef):
                 violations.append(f"{where}: async def ではない")
             blocks = _password_attempt_blocks(function)
-            inside = {
-                id(call) for block in blocks for call in _calls_named(block, "verify_password")
-            }
-            for call in _calls_named(function, "verify_password"):
-                if id(call) not in inside:
-                    violations.append(f"{where}:{call.lineno} verify_password が枠の外")
+            for name in _VERIFY_NAMES:
+                inside = {id(call) for block in blocks for call in _calls_named(block, name)}
+                for call in _calls_named(function, name):
+                    if id(call) not in inside:
+                        violations.append(f"{where}:{call.lineno} {name} が枠の外")
             for block in blocks:
                 if not _calls_named(block, "record_failure"):
                     violations.append(f"{where}:{block.lineno} 枠に record_failure が無い")
@@ -885,11 +911,21 @@ class TestPasswordAttemptPlacementGuard:
         """枠の中に await を置くと、照合中の予約がほかの要求から見え、同時に届いた正しい
         パスワードの要求が一瞬 429 になりうる（上限そのものは守られる）。照合の材料は枠に
         入る前にそろえる。どうしても枠の中で待つ必要があるなら、その影響を検討したうえで
-        ここを見直す（``PasswordAttempt`` の docstring）。"""
+        ここを見直す（``PasswordAttempt`` の docstring）。
+
+        例外はスレッドで行う照合の await だけ。``SCRYPT_SLOT``（同時に1つ）を枠より先に
+        取っていれば、照合中の予約がほかの照合の判定に数えられることはない。"""
         violations = []
         for filename, function in _endpoint_functions():
+            slotted = _slotted_nodes(function)
             for block in _password_attempt_blocks(function):
-                violations.extend(f"{filename}:{line}" for line in _awaits_inside(block))
+                violations.extend(
+                    f"{filename}:{line}"
+                    for line in _awaits_inside(block, slotted=id(block) in slotted)
+                )
+            for call in _calls_named(function, "verify_password_async"):
+                if id(call) not in slotted:
+                    violations.append(f"{filename}:{call.lineno} SCRYPT_SLOT の外の照合")
         assert not violations, "password_attempt の枠の中に await があります: " + ", ".join(
             violations
         )
