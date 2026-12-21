@@ -18,7 +18,7 @@ import { formatJstDateTime } from "@/lib/datetime";
 import { formatVisitSchedule } from "@/lib/categories";
 import { jstTodayIso } from "@/lib/visit-slots";
 import "./case-detail.css";
-import { CASE_PROGRESS_STEPS, buildHousingAttributes, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "@/lib/case-detail-view";
+import { CASE_PROGRESS_STEPS, buildHousingAttributes, resolveBidListState, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "@/lib/case-detail-view";
 import { formatPurposeLabel } from "@/lib/case-labels";
 import {
   Card,
@@ -35,6 +35,7 @@ import {
   CASE_ITEM_CONDITION_LABEL,
   CASE_STATUS_LABEL,
   KdzApiError,
+  MAX_PHOTO_UPLOAD_BYTES,
   REDUCTION_STATUS_LABEL,
   TXN_STATUS_LABEL,
   addCaseItemPhoto,
@@ -63,6 +64,7 @@ import {
 } from "@/lib/katadzuke-api";
 import { ReviewComposer } from "@/components/kdz/ReviewComposer";
 import { REVIEW_VERDICT_LABEL, formatVerdictCounts } from "@/lib/review-verdict";
+import { describeSkippedPhotos, downscaleImage, photoRejectReason, planPhotoAdds } from "@/lib/photo-add";
 
 /** 編集/削除UIを許可する案件ステータス（それ以外は409になるためバックエンドと同条件でUIも隠す）。 */
 const EDITABLE_CASE_STATUSES = new Set(["draft", "open"]);
@@ -76,6 +78,10 @@ const CONFIRM_DISMISS_LABEL = "やめる";
 /** 品物一覧で最初から見せる件数（見本 v12）。それ以降は「ほか N 点を見る」で開く。 */
 const CD_ITEMS_PREVIEW = 4;
 
+/** 写真の上限（backend/app/core/limits.py と同じ値）。 */
+const ITEM_PHOTO_LIMIT = 12;
+const CASE_PHOTO_LIMIT = 150;
+
 /** window.confirm の代わりに表示する ConfirmModal の内容（r8-fix-frontend）。
  *  r10-M8 是正: 取り下げ・キャンセルの理由入力は window.prompt をやめ、withReason/reasonRequired で
  *  ConfirmModal に統合する（onConfirm が入力済みの理由を受け取る）。 */
@@ -87,7 +93,10 @@ type ConfirmState = {
   withReason?: boolean;
   reasonRequired?: boolean;
   reasonLabel?: string;
-  onConfirm: (reason: string | null) => void;
+  /** 失敗したときの文言（サーバーが理由を返さない場合）。 */
+  errorFallback?: string;
+  /** 失敗は throw する。ダイアログを開いたまま中に表示する。 */
+  onConfirm: (reason: string | null) => Promise<void>;
 } | null;
 
 export default function UserCaseDetailPage() {
@@ -111,6 +120,37 @@ export default function UserCaseDetailPage() {
   /** AI解析ポーリングが打ち切り時間（backend の遅延回収窓=10分）に達したかどうか。 */
   const [aiPollTimedOut, setAiPollTimedOut] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  /** 入札一覧を1度でも取得できたか。取得前・失敗を「0件」と表示しないために持つ。 */
+  const [bidsLoaded, setBidsLoaded] = useState(false);
+  const [bidsError, setBidsError] = useState<string | null>(null);
+  /** 成約（取引）の取得に失敗したときの文言。 */
+  const [txnError, setTxnError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  /** 取得できた取引ID。入札一覧の再取得に失敗しても取引は読み直せるようにする。 */
+  const txnIdRef = useRef<{ caseId: string; txnId: string } | null>(null);
+  /** 写真の追加の進み具合と、追加できなかった理由（品物ごと）。 */
+  const [uploadProgress, setUploadProgress] = useState<{ itemId: string; done: number; total: number } | null>(null);
+  const [photoError, setPhotoError] = useState<{ itemId: string; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!uploadProgress) return;
+    function warnBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [uploadProgress]);
+
+  function openConfirm(next: NonNullable<ConfirmState>) {
+    setDialogError(null);
+    setConfirmState(next);
+  }
+  function closeConfirm() {
+    setDialogError(null);
+    setConfirmState(null);
+  }
   /** 成約後チャットをこの画面内にインライン展開しているか（既定で開く=別ページ遷移なしで
    *  「業者を選ぶ→そのままチャットで会話開始」を完結させる。r-chat-inline 対応）。 */
   const [chatOpen, setChatOpen] = useState(true);
@@ -195,14 +235,12 @@ export default function UserCaseDetailPage() {
   /** 編集内容を破棄し、AI推定値（ai_condition/ai_summary）へ戻す。商品名は変更しない。 */
   function resetEditItemToAi(item: CaseItemOut) {
     if (!token || isItemBusy(item.id)) return;
-    setConfirmState({
+    openConfirm({
       title: "自動で付けた内容に戻しますか？",
       message: "状態・説明を編集した内容を破棄して、写真から自動で付けた内容に戻しますか？",
       confirmLabel: "リセットする",
-      onConfirm: () => {
-        setConfirmState(null);
-        void performResetEditItemToAi(item);
-      },
+      errorFallback: "リセットに失敗しました",
+      onConfirm: () => performResetEditItemToAi(item),
     });
   }
 
@@ -222,10 +260,7 @@ export default function UserCaseDetailPage() {
         },
         token,
       );
-      await reload();
       setEditingItemId(null);
-    } catch (e) {
-      setEditError(toDisplayMessage(e, "リセットに失敗しました"));
     } finally {
       endOp(key);
     }
@@ -233,15 +268,13 @@ export default function UserCaseDetailPage() {
 
   function handleDeleteItem(item: CaseItemOut) {
     if (!token || isItemBusy(item.id)) return;
-    setConfirmState({
+    openConfirm({
       title: "品物を削除しますか？",
       message: "紐づく写真もすべて削除されます。この操作は元に戻せません。",
       confirmLabel: "削除する",
       danger: true,
-      onConfirm: () => {
-        setConfirmState(null);
-        void performDeleteItem(item);
-      },
+      errorFallback: "品物の削除に失敗しました",
+      onConfirm: () => performDeleteItem(item),
     });
   }
 
@@ -249,13 +282,9 @@ export default function UserCaseDetailPage() {
     if (!token || isItemBusy(item.id)) return;
     const key = `item:${item.id}:delete`;
     beginOp(key);
-    setError(null);
     try {
       await deleteCaseItem(caseId, item.id, token);
       if (editingItemId === item.id) setEditingItemId(null);
-      await reload();
-    } catch (e) {
-      setError(toDisplayMessage(e, "品物の削除に失敗しました"));
     } finally {
       endOp(key);
     }
@@ -265,15 +294,13 @@ export default function UserCaseDetailPage() {
     if (!token) return;
     const key = `photo:${photoId}:delete`;
     if (busyOps.has(key)) return;
-    setConfirmState({
+    openConfirm({
       title: "写真を削除しますか？",
       message: "この操作は元に戻せません。",
       confirmLabel: "削除する",
       danger: true,
-      onConfirm: () => {
-        setConfirmState(null);
-        void performDeletePhoto(photoId);
-      },
+      errorFallback: "写真の削除に失敗しました",
+      onConfirm: () => performDeletePhoto(photoId),
     });
   }
 
@@ -282,12 +309,8 @@ export default function UserCaseDetailPage() {
     const key = `photo:${photoId}:delete`;
     if (busyOps.has(key)) return;
     beginOp(key);
-    setError(null);
     try {
       await deleteCasePhoto(caseId, photoId, token);
-      await reload();
-    } catch (e) {
-      setError(toDisplayMessage(e, "写真の削除に失敗しました"));
     } finally {
       endOp(key);
     }
@@ -304,50 +327,89 @@ export default function UserCaseDetailPage() {
     e.target.value = "";
     const itemId = uploadTargetItemId;
     setUploadTargetItemId(null);
-    if (files.length === 0 || !itemId || !token) return;
+    if (files.length === 0 || !itemId || !token || !caseData) return;
     const key = `item:${itemId}:upload`;
     beginOp(key);
-    setError(null);
+    setPhotoError(null);
+    const currentItem = caseData.items?.find((it) => it.id === itemId);
+    const { accepted, overLimit } = planPhotoAdds(
+      files,
+      new Set<string>(),
+      Math.min(
+        ITEM_PHOTO_LIMIT - (currentItem?.photos.length ?? 0),
+        CASE_PHOTO_LIMIT - (caseData.photo_count ?? caseData.photos.length),
+      ),
+    );
+    const rejected: { name: string; reason: string }[] = [];
+    let nextSortOrder = currentItem?.photos.length ?? 0;
     // 途中の1枚が失敗しても、それまでに保存済みの写真を「消えたように見せない」ため
     // reload() は成否に関わらず必ず finally で実行する（QA指摘対応）。
-    let succeeded = 0;
     try {
-      const currentItem = caseData?.items?.find((it) => it.id === itemId);
-      let nextSortOrder = currentItem?.photos.length ?? 0;
-      for (const file of files) {
-        const presign = await uploadCasePhoto(file, token);
-        await addCaseItemPhoto(caseId, itemId, { storage_key: presign.storage_key, sort_order: nextSortOrder }, token);
-        nextSortOrder += 1;
-        succeeded += 1;
+      for (let i = 0; i < accepted.length; i++) {
+        setUploadProgress({ itemId, done: i, total: accepted.length });
+        const prepared = await downscaleImage(accepted[i]);
+        const reason = photoRejectReason(prepared, MAX_PHOTO_UPLOAD_BYTES);
+        if (reason) {
+          rejected.push({ name: accepted[i].name, reason });
+          continue;
+        }
+        try {
+          const presign = await uploadCasePhoto(prepared, token);
+          await addCaseItemPhoto(caseId, itemId, { storage_key: presign.storage_key, sort_order: nextSortOrder }, token);
+          nextSortOrder += 1;
+        } catch (err) {
+          rejected.push({ name: accepted[i].name, reason: toDisplayMessage(err, "通信に失敗しました") });
+        }
       }
-    } catch (err) {
-      const failedCount = files.length - succeeded;
-      setError(
-        files.length > 1
-          ? `${files.length}枚中${failedCount}枚の追加に失敗しました。時間をおいて再度お試しください。`
-          : toDisplayMessage(err, "写真の追加に失敗しました"),
-      );
     } finally {
+      const message = describeSkippedPhotos(rejected, overLimit, `品物${ITEM_PHOTO_LIMIT}枚・案件合計${CASE_PHOTO_LIMIT}枚`);
+      setPhotoError(message ? { itemId, message } : null);
       await reload();
+      setUploadProgress(null);
       endOp(key);
     }
   }
 
   const reload = useCallback(async () => {
     if (!token || !isCaseIdValid) return;
+    let c: CaseOut;
     try {
-      const c = await getCase(caseId, token);
-      setCaseData(c);
-      const b = await listBids(caseId, token);
-      setBids(b);
-      const selected = b.find((x) => x.status === "selected");
-      if (selected?.transaction_id) {
-        setTxn(await getTransaction(selected.transaction_id, token));
-      }
+      c = await getCase(caseId, token);
     } catch (e) {
       setLoadErrorStatus(e instanceof KdzApiError ? e.status : 0);
       setError(toDisplayMessage(e, "取得に失敗しました"));
+      return;
     }
+    // 入札・取引の失敗は別に持つ（0件や操作の消失に見せない）。そろってから反映する。
+    let list: BidOut[] | null = null;
+    let listFailure: string | null = null;
+    try {
+      list = await listBids(caseId, token);
+    } catch (e) {
+      listFailure = toDisplayMessage(e, "入札の一覧を取得できませんでした");
+    }
+    const selectedTxnId =
+      list?.find((x) => x.status === "selected")?.transaction_id ??
+      (txnIdRef.current?.caseId === caseId ? txnIdRef.current.txnId : null);
+    let detail: TransactionDetail | null = null;
+    let detailFailure: string | null = null;
+    if (selectedTxnId) {
+      txnIdRef.current = { caseId, txnId: selectedTxnId };
+      try {
+        detail = await getTransaction(selectedTxnId, token);
+      } catch (e) {
+        detailFailure = toDisplayMessage(e, "取引の情報を取得できませんでした");
+      }
+    }
+    setCaseData(c);
+    setError(null);
+    if (list) {
+      setBids(list);
+      setBidsLoaded(true);
+    }
+    setBidsError(listFailure);
+    if (detail) setTxn(detail);
+    setTxnError(detailFailure);
   }, [caseId, token, isCaseIdValid]);
 
   useEffect(() => {
@@ -393,18 +455,38 @@ export default function UserCaseDetailPage() {
     };
   }, [token, caseId, caseData?.ai_status]);
 
-  async function act(fn: () => Promise<unknown>) {
-    if (busy) return;
+  /**
+   * 確認ダイアログの実行。成功したら閉じ、失敗したら開いたまま中に理由を出す
+   * （閉じてから実行すると、失敗がページ最上部にしか出ず無反応に見える）。
+   */
+  async function runConfirm(reason: string | null) {
+    if (busy || !confirmState) return;
     setBusy(true);
-    setError(null);
+    setDialogError(null);
     try {
-      await fn();
+      await confirmState.onConfirm(reason);
       await reload();
+      closeConfirm();
     } catch (e) {
-      setError(toDisplayMessage(e, "操作に失敗しました"));
+      setDialogError(toDisplayMessage(e, confirmState.errorFallback ?? "操作に失敗しました"));
       // 409（他の操作と競合）等で失敗した場合も、画面が古い状態のまま残らないよう最新化する。
       await reload();
     } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 評価の投稿。失敗は入力欄のそばに出す。 */
+  async function submitReview(fn: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setReviewError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setReviewError(toDisplayMessage(e, "評価の投稿に失敗しました"));
+    } finally {
+      await reload();
       setBusy(false);
     }
   }
@@ -418,6 +500,21 @@ export default function UserCaseDetailPage() {
           <Link href="/cases" className={btnPrimary}>
             マイ案件一覧へ
           </Link>
+        </div>
+      </>
+    );
+  }
+
+  // ログインが切れた（別タブでのサインアウト等）。取得できないため、読み込み中のままにしない。
+  if (!loading && !token) {
+    return (
+      <>
+        <AppHeader />
+        <div className="container-aw max-w-3xl space-y-4 py-10">
+          <Notice tone="error">セッションが切れました。再ログインしてください。</Notice>
+          <a href={`/login?callbackUrl=${encodeURIComponent(`/cases/${caseId}`)}`} className={btnPrimary}>
+            ログインへ
+          </a>
         </div>
       </>
     );
@@ -492,7 +589,11 @@ export default function UserCaseDetailPage() {
   const hiddenAlbumCount = Math.max(0, albums.length - CD_ITEMS_PREVIEW);
   /** 進み具合（取り下げ・キャンセルは null＝出さない）。 */
   const progressStep = caseProgressStep(caseData.status, txn);
-  const showBids = !txn && caseData.status !== "cancelled";
+  // 取引の有無を確かめられないときは「取り下げ」「0件」などと断定しない。
+  const txnUnknown = !txn && (txnError !== null || (!bidsLoaded && bidsError !== null));
+  const showBids = !txn && txnError === null && caseData.status !== "cancelled";
+  const bidListState = resolveBidListState({ loaded: bidsLoaded, failed: bidsError !== null, count: activeBids.length });
+  const loadFailure = txnError ?? bidsError;
 
   return (
     <>
@@ -510,6 +611,16 @@ export default function UserCaseDetailPage() {
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {loadFailure ? (
+        <div className="space-y-2">
+          <Notice tone="error">
+            {txnError ? "取引の情報" : "入札の一覧"}を読み込めませんでした（{loadFailure}）。出品や取引がなくなったわけではありません。
+          </Notice>
+          <button type="button" className={btnSecondary} onClick={() => void reload()}>
+            再読み込み
+          </button>
+        </div>
+      ) : null}
 
       {/* ===== 題目（見本 v12 ② 案件詳細） ===== */}
       <div>
@@ -530,7 +641,7 @@ export default function UserCaseDetailPage() {
             </span>
             <StatusBadge
               value={caseData.status}
-              label={caseData.status === "cancelled" && !txn ? "取り下げ済み" : CASE_STATUS_LABEL[caseData.status]}
+              label={caseData.status === "cancelled" && !txn && !txnUnknown ? "取り下げ済み" : CASE_STATUS_LABEL[caseData.status]}
             />
           </div>
         </div>
@@ -540,14 +651,16 @@ export default function UserCaseDetailPage() {
                 出品の取り下げ（txn が存在しない）で経緯が異なるため文言を分岐する。
                 従来は成約キャンセルにも「取り下げ済み」「入札を自動でお断り」という
                 事実に反する文言が出ていた。 */}
-            {txn
+            {txnUnknown
+              ? "この案件は終了しています。"
+              : txn
               ? "取引はキャンセルされました。必要であれば新しく出品してください。"
               : "この出品は取り下げ済みです。届いていた入札はすべて自動でお断りになりました。再度依頼する場合は「出品する」から新しく出品してください。"}
           </div>
         ) : null}
       </div>
 
-      {progressStep !== null ? (
+      {progressStep !== null && !txnUnknown ? (
         <ol className="cd-stepper" aria-label="進み具合">
           {CASE_PROGRESS_STEPS.map((step, index) => {
             const state = caseProgressStepState(index, progressStep);
@@ -570,11 +683,17 @@ export default function UserCaseDetailPage() {
           <section className="cd-bids-col" aria-labelledby="cd-bids-heading">
             <h2 className="cd-h-sm" id="cd-bids-heading">
               届いた入札
-              <span>
-                <span className="cd-num">{activeBids.length}</span>件・金額の高い順
-              </span>
+              {bidListState === "list" || bidListState === "empty" ? (
+                <span>
+                  <span className="cd-num">{activeBids.length}</span>件・金額の高い順
+                </span>
+              ) : null}
             </h2>
-            {activeBids.length === 0 ? (
+            {bidListState === "failed" ? (
+              <p className="cd-empty">入札の一覧を読み込めませんでした。ページ上部の「再読み込み」を押してください。</p>
+            ) : bidListState === "loading" ? (
+              <p className="cd-empty" role="status">入札を読み込んでいます…</p>
+            ) : bidListState === "empty" ? (
               <p className="cd-empty">
                 まだ入札がありません。入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。
               </p>
@@ -642,13 +761,12 @@ export default function UserCaseDetailPage() {
                               disabled={busy || b.operator_suspended}
                               title={b.operator_suspended ? "この業者は現在利用停止中のため選択できません" : undefined}
                               onClick={() =>
-                                setConfirmState({
+                                openConfirm({
                                   title: "この業者に決定しますか？",
                                   message: `${b.operator?.company_name ?? "この業者"}（${formatYen(b.amount)}）に決定しますか？決定すると、他の業者の入札はすべて無効になり、元に戻せません。業者に伝わるのは住所とご登録のメールアドレスだけです（LINEだけで登録した方はメールが渡らず、LINEでの連絡のご案内になります。氏名・電話番号は伝わりません）。決定後も、取引のキャンセルはできます（理由は業者に共有されます）。`,
                                   confirmLabel: "決定する",
-                                  onConfirm: () => {
-                                    setConfirmState(null);
-                                    void act(() => selectBid(caseId, b.id, token!));
+                                  onConfirm: async () => {
+                                    await selectBid(caseId, b.id, token!);
                                   },
                                 })
                               }
@@ -673,7 +791,7 @@ export default function UserCaseDetailPage() {
                     <li>ほかの業者には、カタヅケから自動でお断りの連絡が入ります。</li>
                   </ol>
                 </div>
-                <p className="cd-note">最終的な買取額は、業者が当日に現物を見て決めます。</p>
+                <p className="cd-note">当日、現物を見た業者から減額の申請が届くことがあります。金額が下がるのは、あなたが承認した場合だけです。</p>
               </>
             )}
         {canCancelCase ? (
@@ -683,7 +801,7 @@ export default function UserCaseDetailPage() {
               disabled={busy}
               onClick={() => {
                 if (!token) return;
-                setConfirmState({
+                openConfirm({
                   title: "出品を取り下げますか？",
                   message: "付いている入札はすべて無効になり、元に戻せません。理由の入力は任意です。",
                   confirmLabel: "取り下げる",
@@ -691,9 +809,8 @@ export default function UserCaseDetailPage() {
                   withReason: true,
                   reasonRequired: false,
                   reasonLabel: "取り下げの理由（任意）",
-                  onConfirm: (reason) => {
-                    setConfirmState(null);
-                    void act(() => cancelCase(caseId, reason, token));
+                  onConfirm: async (reason) => {
+                    await cancelCase(caseId, reason, token);
                   },
                 });
               }}
@@ -761,7 +878,11 @@ export default function UserCaseDetailPage() {
                         onClick={() => triggerAddPhoto(item.id)}
                         className={btnSecondary}
                       >
-                        {isUploadingItem ? "アップロード中…" : "＋ 写真を追加"}
+                        {isUploadingItem
+                          ? uploadProgress?.itemId === item.id
+                            ? `追加中… ${uploadProgress.done + 1}/${uploadProgress.total}`
+                            : "アップロード中…"
+                          : "＋ 写真を追加"}
                       </button>
                       <button
                         type="button"
@@ -773,6 +894,12 @@ export default function UserCaseDetailPage() {
                       </button>
                     </div>
                   ) : null}
+
+          {item && photoError?.itemId === item.id ? (
+            <div className="mt-2">
+              <Notice tone="error">{photoError.message}</Notice>
+            </div>
+          ) : null}
 
           {isEditing && item ? (
             <div className="mt-2 space-y-3 rounded-kdz border border-kdz-line bg-kdz-pale p-4">
@@ -862,13 +989,16 @@ export default function UserCaseDetailPage() {
                       aria-label="この写真を削除"
                       disabled={isDeletingPhoto}
                       onClick={() => handleDeletePhoto(p.id)}
-                      className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-[rgba(var(--deep-rgb),.85)] text-white opacity-0 transition-opacity focus:opacity-100 disabled:opacity-100 group-hover:opacity-100"
+                      // 押せる範囲は44px。指で触る端末では常に見せ、hover できる端末だけ隠す。
+                      className="absolute right-0 top-0 flex h-11 w-11 items-start justify-end p-1 transition-opacity focus:opacity-100 disabled:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus:opacity-100 [@media(hover:hover)]:disabled:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
                     >
-                      {isDeletingPhoto ? (
-                        <Spinner className="h-3 w-3" />
-                      ) : (
-                        <Icon name="close" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                      )}
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[rgba(var(--deep-rgb),.85)] text-white">
+                        {isDeletingPhoto ? (
+                          <Spinner className="h-3 w-3" />
+                        ) : (
+                          <Icon name="close" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                        )}
+                      </span>
                     </button>
                   ) : null}
                 </li>
@@ -1092,13 +1222,12 @@ export default function UserCaseDetailPage() {
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      setConfirmState({
+                      openConfirm({
                         title: "減額を承認しますか？",
                         message: "確定額が更新されます。",
                         confirmLabel: "承認する",
-                        onConfirm: () => {
-                          setConfirmState(null);
-                          void act(() => decideReduction(txn.id, pendingReduction.id, "approve", token!));
+                        onConfirm: async () => {
+                          await decideReduction(txn.id, pendingReduction.id, "approve", token!);
                         },
                       })
                     }
@@ -1110,14 +1239,13 @@ export default function UserCaseDetailPage() {
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      setConfirmState({
+                      openConfirm({
                         title: "減額申請を却下しますか？",
                         message: "この操作は元に戻せません。",
                         confirmLabel: "却下する",
                         danger: true,
-                        onConfirm: () => {
-                          setConfirmState(null);
-                          void act(() => decideReduction(txn.id, pendingReduction.id, "reject", token!));
+                        onConfirm: async () => {
+                          await decideReduction(txn.id, pendingReduction.id, "reject", token!);
                         },
                       })
                     }
@@ -1138,7 +1266,7 @@ export default function UserCaseDetailPage() {
                 type="button"
                 disabled={busy || Boolean(pendingReduction)}
                 onClick={() =>
-                  setConfirmState({
+                  openConfirm({
                     title: completionBeforeVisit
                       ? "まだ訪問日の前です。作業完了を確定しますか？"
                       : "作業完了を確定しますか？",
@@ -1147,9 +1275,8 @@ export default function UserCaseDetailPage() {
                       : "確定すると取引は完了になり、業者とのチャットも送れなくなります。この操作は元に戻せません。確定後は評価を投稿できます。"),
                     confirmLabel: "確定する",
                     danger: completionBeforeVisit,
-                    onConfirm: () => {
-                      setConfirmState(null);
-                      void act(() => completeTransaction(txn.id, token!));
+                    onConfirm: async () => {
+                      await completeTransaction(txn.id, token!);
                     },
                   })
                 }
@@ -1187,12 +1314,17 @@ export default function UserCaseDetailPage() {
               // 評価は案件の所有者だけが投稿できる（運営の代理閲覧では backend が 403 にするため出さない）。
               <div className="mt-4 rounded-kdz border border-kdz-line p-4">
                 <p className="font-normal text-kdz-ink">業者を評価する</p>
+                {reviewError ? (
+                  <div className="mt-2">
+                    <Notice tone="error">{reviewError}</Notice>
+                  </div>
+                ) : null}
                 <ReviewComposer
                   direction="to_operator"
                   submitLabel="評価を投稿する"
                   busy={busy}
                   onSubmit={(value) =>
-                    act(() =>
+                    submitReview(() =>
                       createReview(
                         {
                           transaction_id: txn.id,
@@ -1215,7 +1347,7 @@ export default function UserCaseDetailPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  setConfirmState({
+                  openConfirm({
                     title: "この取引をキャンセルしますか？",
                     message: "案件は終了し、この操作は元に戻せません。理由を書いた場合は業者に共有されます（書かなくても取り消せます）。",
                     confirmLabel: "取引をキャンセルする",
@@ -1223,9 +1355,8 @@ export default function UserCaseDetailPage() {
                     withReason: true,
                     reasonRequired: false,
                     reasonLabel: "キャンセルの理由（任意・書いた場合は業者に共有されます）",
-                    onConfirm: (reason) => {
-                      setConfirmState(null);
-                      void act(() => cancelTransaction(txn.id, reason, token!));
+                    onConfirm: async (reason) => {
+                      await cancelTransaction(txn.id, reason, token!);
                     },
                   });
                 }}
@@ -1247,15 +1378,16 @@ export default function UserCaseDetailPage() {
       <ConfirmModal
         title={confirmState.title}
         message={confirmState.message}
-        confirmLabel={confirmState.confirmLabel}
+        confirmLabel={busy ? "処理中…" : confirmState.confirmLabel}
         danger={confirmState.danger}
         withReason={confirmState.withReason}
         reasonRequired={confirmState.reasonRequired}
         reasonLabel={confirmState.reasonLabel}
         busy={busy}
+        error={dialogError}
         cancelLabel={CONFIRM_DISMISS_LABEL}
-        onCancel={() => setConfirmState(null)}
-        onConfirm={confirmState.onConfirm}
+        onCancel={closeConfirm}
+        onConfirm={(reason) => void runConfirm(reason)}
       />
     ) : null}
     </>
