@@ -33,7 +33,7 @@ from app.core.client_ip import (
 from app.core.client_ip_relay import inspect_relay_secrets
 from app.api.v1.endpoints.cases import sweep_stale_pending_ai
 from app.db.session import engine, get_background_session_factory
-from app.services import alerts, storage
+from app.services import alerts, operator_application_mail_limits, storage
 from app.services.reminders import run_reminders
 from app.services.seed import seed_channels_and_rules
 
@@ -69,6 +69,29 @@ async def _run_seed() -> None:
         # DB 例外の文言は DETAIL（キーの値・行全体）を含むため型・SQLSTATE・制約名だけにする。
         logger.error(
             "seed: チャネルシード失敗（サービスは継続） - %s", describe_exception(exc), exc_info=True
+        )
+
+
+#: 起動時の復元を待つ上限（秒）。DB が応答しなくても起動を止めない。
+_MAIL_LIMIT_RESTORE_TIMEOUT_SECONDS = 10
+
+
+async def _restore_operator_application_mail_limits() -> None:
+    """業者事前申込のメール送信上限を申込の記録から復元する。失敗してもサーバーは継続する。
+
+    失敗時は空の状態（再起動で枠が戻る）で動く。
+    """
+    try:
+        async with asyncio.timeout(_MAIL_LIMIT_RESTORE_TIMEOUT_SECONDS):
+            async with get_background_session_factory()() as session:
+                count = await operator_application_mail_limits.restore_from_db(session)
+        logger.info("operator_application_mail_limits: 直近の申込 %d 件から上限の状態を復元", count)
+    except Exception as exc:
+        logger.warning(
+            "operator_application_mail_limits: 上限の状態を復元できませんでした"
+            "（空の状態で継続） - %s",
+            describe_exception(exc),
+            exc_info=True,
         )
 
 
@@ -166,6 +189,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # lifespan のフレームが app 終了まで生存し続けることを利用してローカル
     # 変数側で行う）。完了時は done コールバックで集合から取り除く。
     _startup_tasks: set[asyncio.Task] = set()
+
+    # リクエストを受け付ける前に終える（復元前の申込で上限をすり抜けないように）。
+    await _restore_operator_application_mail_limits()
 
     # Phase 4: バックグラウンドでチャネル・ルールを投入（冪等）
     seed_task = asyncio.create_task(_run_seed())
