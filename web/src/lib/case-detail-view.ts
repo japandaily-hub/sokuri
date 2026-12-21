@@ -110,3 +110,18 @@ export function caseProgressStepState(index: number, currentStep: number): CaseP
   if (index === currentStep) return "now";
   return "todo";
 }
+
+/** 案件詳細の「届いた入札」欄の状態。取得に失敗したことと 0 件を取り違えない。 */
+export type BidListState = "loading" | "failed" | "empty" | "list";
+
+/**
+ * @param loaded 入札一覧を1度でも取得できたか
+ * @param failed 直近の取得に失敗したか
+ * @param count 表示対象の入札の件数
+ * 取得済みの一覧があれば、再取得に失敗しても消さずに見せる（失敗は別に知らせる）。
+ */
+export function resolveBidListState({ loaded, failed, count }: { loaded: boolean; failed: boolean; count: number }): BidListState {
+  if (!loaded) return failed ? "failed" : "loading";
+  if (count > 0) return "list";
+  return failed ? "failed" : "empty";
+}

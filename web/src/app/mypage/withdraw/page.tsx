@@ -40,7 +40,7 @@ import {
 } from "@/lib/katadzuke-api";
 
 const CHECK_ITEMS = [
-  "上記のデータの取り扱い（個人情報の削除・成約済み取引記録の保持）を理解しています",
+  "上記のデータの取り扱い（アカウント情報の削除と、出品・取引の記録が残ること）を理解しています",
   "進行中のお取引がある場合は退会できません（お取引の完了またはキャンセル後に退会できます）",
   "この操作は元に戻せないことを理解しています",
 ];
@@ -158,10 +158,10 @@ export default function WithdrawPage() {
       : "これまでの出品・取引の記録";
 
   // 実挙動（backend DELETE /users/me）に忠実な説明にする: アカウントの個人情報は削除、
-  // 未成約の出品はキャンセル+住所削除。成約済みのお取引に関する記録（住所・メッセージ
+  // 未成約の出品はキャンセル+番地・建物名の削除（写真・品目・地域・住居情報の記録は残る）。成約済みのお取引に関する記録（住所・メッセージ
   // 内容を含む）は業者側の取引記録として保持される（securityレビュー指摘対応:
   // 「匿名化」「全データ完全削除」といった実態より強い表現は使わない）。
-  const deleteItems: { icon: "user" | "list" | "chat"; title: string; desc: string }[] = [
+  const deleteItems: { icon: "user" | "list" | "chat"; title: string; desc: React.ReactNode }[] = [
     {
       icon: "user",
       title: "アカウント情報：削除",
@@ -169,8 +169,13 @@ export default function WithdrawPage() {
     },
     {
       icon: "list",
-      title: "出品データ：キャンセル・住所削除",
-      desc: `${countsDesc}（未成約の出品は自動キャンセルされます）`,
+      title: "出品データ：キャンセル・記録は残ります",
+      desc: (
+        <>
+          {countsDesc}（未成約の出品は自動キャンセルされます）。消えるのは番地・建物名などの詳しい住所です（作業が完了した取引の分は残ります）。写真・品物の情報・地域（都道府県・市区町村）・住居の情報の記録は、未成約の出品も含めて残ります。消去をご希望の場合は
+          <Link href="/contact" style={{ textDecoration: "underline" }}>お問い合わせ</Link>ください。
+        </>
+      ),
     },
     {
       icon: "chat",
@@ -282,7 +287,7 @@ export default function WithdrawPage() {
               <div className="warn-body">
                 <strong>この操作は取り消せません</strong>
                 <span>
-                  アカウントを削除すると個人情報は削除され、アカウントは利用できなくなります。データの取り扱いは以下のとおりです。
+                  アカウントを削除すると名前や連絡先などのアカウント情報は削除され、アカウントは利用できなくなります。データの取り扱いは以下のとおりです。
                 </span>
               </div>
             </div>
