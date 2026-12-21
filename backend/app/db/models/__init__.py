@@ -7,6 +7,7 @@ import 時に全モデルモジュールを読み込む。
 from __future__ import annotations
 
 from app.db.base import Base
+from app.db.models.alert_state import AlertState
 
 # NOTE: Album / AlbumItem / AlbumStatus は Phase 2 機能（一括査定アルバム永続化）。
 # Railway alembic デプロイで pg_enum(AlbumStatus) 関連の問題が解消するまで
@@ -44,6 +45,7 @@ from app.db.models.password_reset_token import PasswordResetToken
 
 __all__ = [
     "Base",
+    "AlertState",
     "Item",
     "Assessment",
     "AssessmentRecommendation",

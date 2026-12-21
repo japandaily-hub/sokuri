@@ -114,6 +114,8 @@ async def _run_reminder_loop(settings: Settings) -> None:
     """
     while True:
         try:
+            # 再起動前の不達アラートの復旧を1周目から判定できるよう、復元を待つ（例外は出ない）。
+            await alerts.restore_state()
             async with get_background_session_factory()() as session:
                 result = await run_reminders(session)
             logger.info(
@@ -154,6 +156,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     サーバー自体は起動する（ヘルスチェックが通る）。
     """
     app.state.db_engine = engine
+    # 運営アラートの発報状態を DB に保存し、再起動前の分を裏で復元する（起動は待たせない）。
+    alerts.enable_persistence()
 
     # 起動時バックグラウンドタスクの強参照を保持する（r6-verify-fix N1）:
     # asyncio のイベントループは Task を弱参照でしか持たないため、戻り値を
@@ -194,6 +198,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         except asyncio.CancelledError:
             pass
 
+    await alerts.flush_persistence()
     await engine.dispose()
 
 

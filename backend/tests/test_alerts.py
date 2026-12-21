@@ -148,16 +148,17 @@ async def test_middleware_alerts_on_unhandled_exception_and_burst(monkeypatch: p
     assert "5xx-burst" in keys
     assert not any(k and "/health" in k for k in keys)
     # バーストが続いている間は「収まった」通知は出ない
-    assert "5xx-burst-recovered" not in keys
+    assert "5xx-burst:recovered" not in keys
 
 
 async def test_middleware_notifies_once_when_burst_recovers(monkeypatch: pytest.MonkeyPatch):
     """バースト通知後、window 秒間 5xx が無ければ復旧通知を 1 回だけ送る。"""
     sent: list[tuple[str, str | None, str]] = []
+    real_send_alert = alerts.send_alert
 
     async def fake_send_alert(title: str, body: str, *, severity: str = "critical", key: str | None = None) -> bool:
         sent.append((title, key, severity))
-        return True
+        return await real_send_alert(title, body, severity=severity, key=key)  # 発報中の記録は本物
 
     monkeypatch.setattr(alerts, "send_alert", fake_send_alert)
 
@@ -177,13 +178,13 @@ async def test_middleware_notifies_once_when_burst_recovers(monkeypatch: pytest.
         clock["now"] += 100
         await client.get("/health")
         await asyncio.sleep(0.05)
-        assert "5xx-burst-recovered" not in [k for _, k, _ in sent]
+        assert "5xx-burst:recovered" not in [k for _, k, _ in sent]
 
         # window を超えて 5xx が無い → 復旧通知（severity=info）を 1 回
         clock["now"] += 250
         await client.get("/health")
         await asyncio.sleep(0.05)
-        recovered = [s for s in sent if s[1] == "5xx-burst-recovered"]
+        recovered = [s for s in sent if s[1] == "5xx-burst:recovered"]
         assert len(recovered) == 1
         assert recovered[0][2] == "info"
 
@@ -191,7 +192,7 @@ async def test_middleware_notifies_once_when_burst_recovers(monkeypatch: pytest.
         clock["now"] += 1000
         await client.get("/fine")
         await asyncio.sleep(0.05)
-        assert [k for _, k, _ in sent].count("5xx-burst-recovered") == 1
+        assert [k for _, k, _ in sent].count("5xx-burst:recovered") == 1
 
 
 async def test_send_alert_info_severity_uses_recovered_tag():

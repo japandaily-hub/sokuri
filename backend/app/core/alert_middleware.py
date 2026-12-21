@@ -167,6 +167,9 @@ class ServerErrorAlertMiddleware:
         self._burst_active = False
         self._burst_started_at: float | None = None
         self._last_5xx_at: float | None = None
+        #: 以前のプロセスで通知した急増の復旧判定に使う（起動からの静かな時間）。
+        self._started_at = _now()
+        self._next_carried_check = 0.0
 
     def _record_5xx(
         self, scope, request_label: str | None = None  # noqa: ANN001 -- ASGI scope
@@ -219,6 +222,7 @@ class ServerErrorAlertMiddleware:
         トラフィックが無くても復旧通知は遅くとも次の監視ピングで出る。
         """
         if not self._burst_active or self._last_5xx_at is None:
+            self._check_carried_burst_recovered()
             return
         settings = get_settings()
         now = _now()
@@ -231,11 +235,32 @@ class ServerErrorAlertMiddleware:
         self._burst_started_at = None
         self._events.clear()
         alerts.fire_and_forget(
-            alerts.send_alert(
+            alerts.resolve_alert(
+                "5xx-burst",
                 "5xx 応答の急増が収まりました",
                 f"直近 {quiet_for} 秒間、5xx 応答はありません（急増は約 {lasted} 秒続きました）。",
-                severity="info",
-                key="5xx-burst-recovered",
+            )
+        )
+
+    def _check_carried_burst_recovered(self) -> None:
+        """このプロセスが数えていない急増（再起動前の通知・復旧通知の送り損ね）の復旧を判定する。
+
+        起動から window 秒以上たち、その間に 5xx が無ければ復旧を送る（送り直しは window 秒に1回まで）。
+        """
+        now = _now()
+        window = get_settings().alert_5xx_window_seconds
+        if now < self._next_carried_check or now - self._started_at < window:
+            return
+        if self._last_5xx_at is not None and now - self._last_5xx_at < window:
+            return
+        if not alerts.is_active("5xx-burst"):
+            return
+        self._next_carried_check = now + window
+        alerts.fire_and_forget(
+            alerts.resolve_alert(
+                "5xx-burst",
+                "5xx 応答の急増が収まりました",
+                f"直近 {window} 秒間、5xx 応答はありません（以前に通知した急増の復旧です）。",
             )
         )
 
