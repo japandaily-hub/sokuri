@@ -560,7 +560,7 @@ export default function ProfileEditPage() {
                 placeholder="090-0000-0000"
                 inputMode="tel"
               />
-              <div className="field-hint">訪問日程調整時の連絡に使用します</div>
+              <div className="field-hint">業者には伝わりません。日程の連絡は、取引画面のチャットで行います。</div>
             </div>
             <div className="row-2">
               <div className="field">
