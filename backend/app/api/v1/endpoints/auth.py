@@ -190,7 +190,7 @@ _OPERATOR_INVITE_CODE_UNIQUE_CONSTRAINTS = frozenset({"uix_operators_invite_code
 # web は detail.code で判別し、LINE の新規登録では同意のチェックへ案内する（auth.ts）。
 TERMS_AGREEMENT_REQUIRED_CODE = "terms_agreement_required"
 _TERMS_AGREEMENT_REQUIRED = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail={
         "code": TERMS_AGREEMENT_REQUIRED_CODE,
         "message": "利用規約・プライバシーポリシーへの同意が必要です。"
@@ -273,7 +273,7 @@ async def user_signup(
     # なりすまし経路になり得るため）。
     if is_placeholder_email(email):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="このメールアドレスは登録できません。別のメールアドレスをご利用ください。",
         )
     existing = await session.scalar(select(User).where(User.email == email))
@@ -433,7 +433,7 @@ async def operator_signup(
 ) -> AuthTokenResponse:
     if not body.agreed:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="利用規約・プライバシーポリシーへの同意が必要です。",
         )
     invite = None
@@ -442,7 +442,7 @@ async def operator_signup(
     # （user_signup と同じ理由。security review 指摘対応）。
     if is_placeholder_email(email):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="このメールアドレスは登録できません。別のメールアドレスをご利用ください。",
         )
     # 招待コードがある場合のみ検証・消込

@@ -61,6 +61,7 @@ RECOVERABLE_KEYS: frozenset[str] = frozenset(
         "notify_brevo_send_failed",
         "reminder_all_unreachable",
         "reminder_dispatch_failed",
+        "reminders_loop_failed",
     }
 )
 #: 保存した発報状態の寿命（最後の発報から）。超えた分は復元せず消す（何日も前の異常の復旧通知が

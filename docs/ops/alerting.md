@@ -70,7 +70,7 @@ LINE Notify は 2025年3月に終了しているため、Messaging API の別チ
 
 ### 発報状態の保存（再起動をまたぐ復旧通知）
 
-- 対象は復旧通知のある固定 key だけです（`5xx-burst` / `admin_audit_failed` / `notify_brevo_send_failed` / `reminder_all_unreachable` / `reminder_dispatch_failed`。正本は `services/alerts.py` の `RECOVERABLE_KEYS`）。表 `alert_states`（alembic 0050）に key・最後の発報時刻・抑制件数だけを保存します（本文・宛先は保存しない）。
+- 対象は復旧通知のある固定 key だけです（`5xx-burst` / `admin_audit_failed` / `notify_brevo_send_failed` / `reminder_all_unreachable` / `reminder_dispatch_failed` / `reminders_loop_failed`。正本は `services/alerts.py` の `RECOVERABLE_KEYS`）。表 `alert_states`（alembic 0050）に key・最後の発報時刻・抑制件数だけを保存します（本文・宛先は保存しない）。
 - 起動時に復元します。`5xx-burst` は起動後 `ALERT_5XX_WINDOW_SECONDS` 秒間 5xx が無ければ復旧とみなします。
 - 最後の発報から **7日** を過ぎた記録は復元せず削除します（復旧通知は出ません。ログで直ったことを確認してください）。
 - 復旧通知がどのチャネルにも送れなかった場合は発報中のままにし、次の成功で送り直します。

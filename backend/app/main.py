@@ -155,6 +155,14 @@ async def _run_reminder_loop(settings: Settings) -> None:
                 result["undelivered"],
                 result["unreachable"],
             )
+            # 失敗を知らせていた場合だけ届く（復旧連絡が無い＝未解決、という運営の決まりに揃える）。
+            alerts.fire_and_forget(
+                alerts.resolve_alert(
+                    "reminders_loop_failed",
+                    "リマインド定期処理が復旧しました",
+                    "定期処理が最後まで完了しました。止まっていた間の分も、この回で対象を確認しています。",
+                )
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 -- 定期ループを1回の失敗で終わらせない

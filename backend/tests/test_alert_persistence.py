@@ -238,3 +238,41 @@ def test_every_resolved_key_is_persisted():
             if constant:
                 found.add(constant.group(1))
     assert found == set(alerts.RECOVERABLE_KEYS)
+
+
+async def test_reminder_loop_success_resolves_loop_failure(monkeypatch: pytest.MonkeyPatch):
+    """定期処理の失敗を知らせた後、次に最後まで回った周で復旧通知を頼むこと。"""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app import main as main_module
+
+    resolve = AsyncMock(return_value=True)
+    monkeypatch.setattr(main_module.alerts, "resolve_alert", resolve)
+    monkeypatch.setattr(main_module.alerts, "restore_state", AsyncMock())
+    session_factory = MagicMock()
+    session_factory.return_value.__aenter__ = AsyncMock()
+    session_factory.return_value.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(main_module, "get_background_session_factory", lambda: session_factory)
+    totals = dict.fromkeys(("overdue", "no_bid", "bids_pending", "undelivered", "unreachable"), 0)
+    monkeypatch.setattr(
+        main_module, "run_reminders", AsyncMock(side_effect=[RuntimeError("boom"), totals])
+    )
+    monkeypatch.setattr(main_module.alerts, "send_alert", AsyncMock(return_value=True))
+    rounds: list[int] = []
+
+    async def _sleep(_seconds: float) -> None:
+        rounds.append(resolve.await_count)
+        await asyncio.sleep(0)
+        if len(rounds) == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(
+        main_module,
+        "asyncio",
+        SimpleNamespace(sleep=_sleep, CancelledError=asyncio.CancelledError),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await main_module._run_reminder_loop(SimpleNamespace(reminder_interval_seconds=1))
+
+    assert [call.args[0] for call in resolve.call_args_list] == ["reminders_loop_failed"]
