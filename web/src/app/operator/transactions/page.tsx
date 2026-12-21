@@ -43,6 +43,8 @@ export default function OperatorTransactionsPage() {
   // 一致する間は「さらに読み込む」余地があると判断する（総件数は応答に含まれない）。
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // 追加読み込みの失敗は、押したボタンのそばに出す。
+  const [moreError, setMoreError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -57,12 +59,13 @@ export default function OperatorTransactionsPage() {
   async function loadMore() {
     if (!token || loadingMore) return;
     setLoadingMore(true);
+    setMoreError(null);
     try {
       const res = await listTransactions(token, { limit: LIST_DEFAULT_LIMIT, offset: items?.length ?? 0 });
       setItems((prev) => dedupeById([...(prev ?? []), ...res]));
       setHasMore(res.length === LIST_DEFAULT_LIMIT);
     } catch (e) {
-      setError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
+      setMoreError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
     } finally {
       setLoadingMore(false);
     }
@@ -86,7 +89,7 @@ export default function OperatorTransactionsPage() {
             </Link>
           </div>
 
-          {error ? <div className="op-alert error">{error}</div> : null}
+          {error ? <div className="op-alert error" role="alert">{error}</div> : null}
 
           {loading || (!items && !error) ? (
             <div style={{ display: "flex", justifyContent: "center", padding: "60px 0" }}>
@@ -149,6 +152,7 @@ export default function OperatorTransactionsPage() {
               </button>
             </div>
           ) : null}
+          {moreError ? <div className="op-alert error" role="alert">{moreError}</div> : null}
         </div>
       </main>
     </div>

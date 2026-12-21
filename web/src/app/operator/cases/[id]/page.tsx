@@ -22,12 +22,15 @@ import { ConfirmModal } from "@/components/kdz/ConfirmModal";
 import { Ic } from "@/components/kdz/Icons";
 import { useToken } from "@/components/kdz/Ui";
 import { formatPurposeLabel } from "@/lib/case-labels";
-import { MESSAGE_MAX_CHARS } from "@/lib/char-count";
 import { MessageLengthCounter } from "@/components/kdz/MessageLengthCounter";
 import {
+  BID_MAX,
+  BID_MIN,
+  BID_RANGE_HINT,
+  BID_STEP,
   classifyBidPosition,
   formatBidAmountWithUnit,
-  isBidMessageWithinLimit,
+  validateBidInput,
 } from "@/lib/bid-input";
 import { DisclosureNotice } from "@/components/kdz/DisclosureNotice";
 import { meaningfulCaseSummary } from "@/lib/case-detail-view";
@@ -49,18 +52,6 @@ import {
   type BidStatus,
   type CaseMasked,
 } from "@/lib/katadzuke-api";
-
-/**
- * 入札額の許容範囲・刻み。ダッシュボード（operator/page.tsx）と同一値・同一文言に揃える
- * （r10 M1: 詳細画面だけ「0円より大きい」しか検証しておらず、1,000円未満や刻み違反が
- *  backend の 422 で初めて弾かれていた）。backend は le=100_000_000。
- */
-const BID_MIN = 1000;
-const BID_MAX = 100_000_000;
-const BID_STEP = 1000;
-const BID_RANGE_HINT = "入札額は1,000円〜1億円の範囲で1,000円単位で入力してください";
-/** メッセージが上限（MESSAGE_MAX_CHARS）を超えたときの文言（backend の 422 を待たず先に案内する）。 */
-const BID_MESSAGE_TOO_LONG_HINT = `メッセージは${MESSAGE_MAX_CHARS.toLocaleString("ja-JP")}文字以内で入力してください`;
 
 /** 自社入札ステータスのチップCSSクラス（operator-shared.css の .status-chip バリアント）。 */
 const BID_STATUS_CHIP_CLASS: Record<BidStatus, string> = {
@@ -91,11 +82,17 @@ export default function OperatorCaseDetailPage() {
   const [bidDone, setBidDone] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // 失敗は押した場所のそばに出す（入力の誤りは欄の直下、送信の失敗は確認ダイアログの中）。
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [messageError, setMessageError] = useState<string | null>(null);
+  const [bidModalError, setBidModalError] = useState<string | null>(null);
   const [vendorStatus, setVendorStatus] = useState<string | null>(null);
   const [hasLicense, setHasLicense] = useState<boolean | null>(null);
   /** 入札額の引き上げフォーム（自社入札が既にある場合に表示）。 */
   const [raiseAmount, setRaiseAmount] = useState("");
-  const [raiseError, setRaiseError] = useState<string | null>(null);
+  const [raiseAmountError, setRaiseAmountError] = useState<string | null>(null);
+  const [raiseMessageError, setRaiseMessageError] = useState<string | null>(null);
+  const [raiseModalError, setRaiseModalError] = useState<string | null>(null);
   const [raiseBusy, setRaiseBusy] = useState(false);
   const [raiseDone, setRaiseDone] = useState(false);
   const [raiseMessage, setRaiseMessage] = useState("");
@@ -158,37 +155,28 @@ export default function OperatorCaseDetailPage() {
   function submitBid(e: React.FormEvent) {
     e.preventDefault();
     if (!token || busy) return;
-    const value = Number(amount);
-    if (
-      !Number.isFinite(value) ||
-      !Number.isInteger(value) ||
-      value < BID_MIN ||
-      value > BID_MAX ||
-      value % BID_STEP !== 0
-    ) {
-      setError(BID_RANGE_HINT);
-      return;
-    }
-    if (!isBidMessageWithinLimit(message)) {
-      setError(BID_MESSAGE_TOO_LONG_HINT);
-      return;
-    }
+    const checked = validateBidInput(amount, message);
+    setAmountError(checked.amountError);
+    setMessageError(checked.messageError);
+    if (checked.amountError || checked.messageError) return;
     setError(null);
-    setBidConfirmAmount(value);
+    setBidModalError(null);
+    setBidConfirmAmount(checked.value);
   }
 
   async function confirmBid() {
     if (!token || busy || bidConfirmAmount == null) return;
     setBusy(true);
     setError(null);
+    setBidModalError(null);
     try {
       await createBid(caseId, { amount: bidConfirmAmount, message: message.trim() || undefined }, token);
       setBidConfirmAmount(null);
       setBidDone(true);
       await reload();
     } catch (err) {
-      setBidConfirmAmount(null);
-      setError(toDisplayMessage(err, "入札に失敗しました"));
+      // ダイアログは閉じず、中にエラーを出す（閉じると最上部の表示に気づけない）。
+      setBidModalError(toDisplayMessage(err, "入札に失敗しました"));
       // 409（他社落札・出品取り下げ等で入札を受け付けられない状態）の場合、フォームに
       // 古い案件状態が残ったままだと再送信を誘発する。案件データを再取得し、
       // canBid の判定材料（status・my_bid）を最新化して古いフォームを消す。
@@ -208,33 +196,18 @@ export default function OperatorCaseDetailPage() {
   function requestRaise() {
     if (!caseData?.my_bid) return;
     const current = caseData.my_bid.amount;
-    const value = Number(raiseAmount);
-    if (
-      !Number.isFinite(value) ||
-      !Number.isInteger(value) ||
-      value < BID_MIN ||
-      value > BID_MAX ||
-      value % BID_STEP !== 0
-    ) {
-      setRaiseError(BID_RANGE_HINT);
-      return;
-    }
-    if (!isBidMessageWithinLimit(raiseMessage)) {
-      setRaiseError(BID_MESSAGE_TOO_LONG_HINT);
-      return;
-    }
-    if (value <= current) {
-      setRaiseError("新しい金額は現在の入札額より高い金額にしてください（下げることはできません）");
-      return;
-    }
-    setRaiseError(null);
-    setRaiseConfirmAmount(value);
+    const checked = validateBidInput(raiseAmount, raiseMessage, current);
+    setRaiseAmountError(checked.amountError);
+    setRaiseMessageError(checked.messageError);
+    if (checked.amountError || checked.messageError) return;
+    setRaiseModalError(null);
+    setRaiseConfirmAmount(checked.value);
   }
 
   async function confirmRaise() {
     if (!token || raiseBusy || raiseConfirmAmount == null || !caseData?.my_bid) return;
     setRaiseBusy(true);
-    setRaiseError(null);
+    setRaiseModalError(null);
     try {
       // message は「変更があった場合だけ」body に含める（未変更なら省略して現状維持、
       // 空にした場合は null を送って明示的にクリアする）。backend は body に message
@@ -251,8 +224,7 @@ export default function OperatorCaseDetailPage() {
       setRaiseDone(true);
       await reload();
     } catch (err) {
-      setRaiseConfirmAmount(null);
-      setRaiseError(toDisplayMessage(err, "入札額の引き上げに失敗しました"));
+      setRaiseModalError(toDisplayMessage(err, "入札額の引き上げに失敗しました"));
       // 409（案件が受付外・入札が pending 以外・amount が現在額以下）の場合は
       // 最新の案件状態を取り直してフォームの前提（現在額・ステータス）を合わせる。
       if (err instanceof KdzApiError && err.status === 409) {
@@ -283,7 +255,7 @@ export default function OperatorCaseDetailPage() {
             // 決定1: 審査中（pending/rejected）業者への 403 は raw エラーの代わりにこの案内を出す。
             <ApprovalPendingNotice hasLicenseImage={hasLicense} vendorStatus={vendorStatus} />
           ) : (
-            <div className="op-alert error">{error ?? "案件が見つかりません。"}</div>
+            <div className="op-alert error" role="alert">{error ?? "案件が見つかりません。"}</div>
           )}
         </div>
       </div>
@@ -292,7 +264,7 @@ export default function OperatorCaseDetailPage() {
 
   const canBid = (caseData.status === "open" || caseData.status === "bidding") && !caseData.my_bid;
   // 自社入札が pending かつ案件が受付中（open/bidding）の間は、金額を現在額より
-  // 高い方向にのみ何度でも引き上げられる（下げ不可・成約後は不可）。
+  // 高い方向にのみ引き上げられる（1回1,000円以上・1入札20回まで。下げ不可・成約後は不可）。
   const canRaise =
     caseData.my_bid != null &&
     caseData.my_bid.status === "pending" &&
@@ -354,7 +326,7 @@ export default function OperatorCaseDetailPage() {
       <OperatorHeader active="cases" />
       <main id="main">
         <div className="op-wrap narrow">
-          {error ? <div className="op-alert error">{error}</div> : null}
+          {error ? <div className="op-alert error" role="alert">{error}</div> : null}
 
           {/* ===== 案件サマリー ===== */}
           <div className="listing-card">
@@ -556,9 +528,8 @@ export default function OperatorCaseDetailPage() {
                     : ""}
               </h2>
               <p style={{ fontSize: 15, color: "var(--body-soft)", marginBottom: 18, lineHeight: 1.8 }}>
-                現在の入札額は<strong>¥{formatYen(caseData.my_bid.amount).replace("円", "")}</strong>です。金額は成約が決まるまで何度でも引き上げられます（下げることはできません）。他社の入札額は匿名で表示されます（社名・コメントは非開示）。
+                現在の入札額は<strong>¥{formatYen(caseData.my_bid.amount).replace("円", "")}</strong>です。依頼者が業者を選ぶまでの間、金額を引き上げられます（下げることはできません）。他社の入札額は匿名で表示されます（社名・コメントは非開示）。
               </p>
-              {raiseError ? <div className="op-alert error" style={{ marginBottom: 12 }}>{raiseError}</div> : null}
               <div className="field">
                 <label htmlFor="raiseAmount">
                   新しい提示額（円） <span className="req">必須</span>
@@ -573,11 +544,16 @@ export default function OperatorCaseDetailPage() {
                     max={BID_MAX}
                     step={BID_STEP}
                     value={raiseAmount}
-                    onChange={(e) => setRaiseAmount(e.target.value)}
+                    onChange={(e) => {
+                      setRaiseAmount(e.target.value);
+                      setRaiseAmountError(null);
+                    }}
                     placeholder="現在額より高い金額"
-                    aria-describedby="raiseAmountHint"
+                    aria-invalid={raiseAmountError ? true : undefined}
+                    aria-describedby={raiseAmountError ? "raiseAmountError raiseAmountHint" : "raiseAmountHint"}
                   />
                 </div>
+                {raiseAmountError ? <p className="field-error" id="raiseAmountError" role="alert">{raiseAmountError}</p> : null}
                 <p id="raiseAmountHint" style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 6, lineHeight: 1.8 }}>
                   現在額より高い金額のみ入力できます（1,000円単位）
                   <br />
@@ -591,12 +567,17 @@ export default function OperatorCaseDetailPage() {
                 <textarea
                   id="raiseMessage"
                   value={raiseMessage}
-                  onChange={(e) => setRaiseMessage(e.target.value)}
+                  onChange={(e) => {
+                    setRaiseMessage(e.target.value);
+                    setRaiseMessageError(null);
+                  }}
                   rows={3}
-                  aria-describedby="raiseMessageCount"
+                  aria-invalid={raiseMessageError ? true : undefined}
+                  aria-describedby={raiseMessageError ? "raiseMessageError raiseMessageCount" : "raiseMessageCount"}
                   placeholder="金額を見直しました。ぜひご検討ください。"
                 />
                 <MessageLengthCounter id="raiseMessageCount" text={raiseMessage} />
+                {raiseMessageError ? <p className="field-error" id="raiseMessageError" role="alert">{raiseMessageError}</p> : null}
               </div>
               <button type="submit" disabled={raiseBusy} className="btn btn-primary btn-block">
                 {raiseBusy ? "送信中…" : "この金額に引き上げる"}
@@ -614,7 +595,7 @@ export default function OperatorCaseDetailPage() {
               message={`¥${formatYen(caseData.my_bid.amount).replace("円", "")} → ¥${formatYen(raiseConfirmAmount).replace("円", "")} に引き上げます。この操作は取り消せません（下げることもできません）。`}
               confirmLabel="引き上げる"
               busy={raiseBusy}
-              error={raiseError}
+              error={raiseModalError}
               onCancel={() => setRaiseConfirmAmount(null)}
               onConfirm={() => void confirmRaise()}
             />
@@ -627,7 +608,7 @@ export default function OperatorCaseDetailPage() {
               message="入札後は取り消し・金額を下げることができません（引き上げのみ可能です）。桁や単位に間違いがないかご確認ください。"
               confirmLabel="この金額で入札する"
               busy={busy}
-              error={error}
+              error={bidModalError}
               onCancel={() => setBidConfirmAmount(null)}
               onConfirm={() => void confirmBid()}
             />
@@ -645,7 +626,7 @@ export default function OperatorCaseDetailPage() {
                 入札する
               </h2>
               <p style={{ fontSize: 15, color: "var(--body-soft)", marginBottom: 18, lineHeight: 1.8 }}>
-                買取額と引き取り費用を踏まえた「依頼者への提示額」を入力してください。金額は成約が決まるまで何度でも引き上げられます（下げることはできません）。他社の入札額は匿名で表示されます（社名・コメントは非開示）。
+                買取額と引き取り費用を踏まえた「依頼者への提示額」を入力してください。依頼者が業者を選ぶまでの間、金額は引き上げられます（1回につき1,000円以上・1入札につき20回まで。下げることはできません）。他社の入札額は匿名で表示されます（社名・コメントは非開示）。
               </p>
               <div className="field">
                 <label htmlFor="bidAmount">
@@ -661,11 +642,16 @@ export default function OperatorCaseDetailPage() {
                     max={BID_MAX}
                     step={BID_STEP}
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      setAmountError(null);
+                    }}
                     placeholder="例）50000"
-                    aria-describedby="bidAmountHint"
+                    aria-invalid={amountError ? true : undefined}
+                    aria-describedby={amountError ? "bidAmountError bidAmountHint" : "bidAmountHint"}
                   />
                 </div>
+                {amountError ? <p className="field-error" id="bidAmountError" role="alert">{amountError}</p> : null}
                 {/* r10 M1 是正: ダッシュボードの入札フォームにだけあった手数料注記・範囲ヒントを
                     詳細画面にも同文言で置く（同じ操作なのに条件の説明が片方に無かった）。 */}
                 <p id="bidAmountHint" style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 6, lineHeight: 1.8 }}>
@@ -679,12 +665,17 @@ export default function OperatorCaseDetailPage() {
                 <textarea
                   id="bidMessage"
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => {
+                    setMessage(e.target.value);
+                    setMessageError(null);
+                  }}
                   rows={3}
-                  aria-describedby="bidMessageCount"
+                  aria-invalid={messageError ? true : undefined}
+                  aria-describedby={messageError ? "bidMessageError bidMessageCount" : "bidMessageCount"}
                   placeholder="搬出経路の確認のため、当日は2名で伺います。"
                 />
                 <MessageLengthCounter id="bidMessageCount" text={message} />
+                {messageError ? <p className="field-error" id="bidMessageError" role="alert">{messageError}</p> : null}
               </div>
               <button type="submit" disabled={busy} className="btn btn-primary btn-block">
                 {busy ? "送信中…" : "この金額で入札する"}

@@ -6,6 +6,34 @@
 
 import { MESSAGE_MAX_CHARS, countChars } from "./char-count.ts";
 
+/** 入札額の許容範囲・刻み（backend は le=100_000_000）。案件詳細とダッシュボードで共有する。 */
+export const BID_MIN = 1000;
+export const BID_MAX = 100_000_000;
+export const BID_STEP = 1000;
+export const BID_RANGE_HINT = "入札額は1,000円〜1億円の範囲で1,000円単位で入力してください";
+
+/**
+ * 入札フォームの入力検査。欄ごとの誤りを返す（null は問題なし）。
+ * currentAmount を渡すと引き上げとして扱い、現在額以下を誤りにする。
+ */
+export function validateBidInput(
+  rawAmount: string,
+  message: string,
+  currentAmount?: number,
+): { value: number; amountError: string | null; messageError: string | null } {
+  const value = Number(rawAmount);
+  let amountError: string | null = null;
+  if (!Number.isInteger(value) || value < BID_MIN || value > BID_MAX || value % BID_STEP !== 0) {
+    amountError = BID_RANGE_HINT;
+  } else if (currentAmount !== undefined && value <= currentAmount) {
+    amountError = "新しい金額は現在の入札額より高い金額にしてください（下げることはできません）";
+  }
+  const messageError = isBidMessageWithinLimit(message)
+    ? null
+    : `メッセージは${MESSAGE_MAX_CHARS.toLocaleString("ja-JP")}文字以内で入力してください`;
+  return { value, amountError, messageError };
+}
+
 /** 入札メッセージが上限を超えていないか。 */
 export function isBidMessageWithinLimit(value: string): boolean {
   return countChars(value) <= MESSAGE_MAX_CHARS;

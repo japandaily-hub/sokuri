@@ -157,6 +157,9 @@ export default function OperatorChatPage() {
   /* ---- サイドバー: 交渉中の案件一覧（業者向け listTransactions） ---- */
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const [sideLoading, setSideLoading] = useState(true);
+  // 案件一覧の取得失敗は「0件」と区別し、再読み込みを出す（sideAttempt を進めると取り直す）。
+  const [sideFailed, setSideFailed] = useState(false);
+  const [sideAttempt, setSideAttempt] = useState(0);
 
   /* ---- 現在の成約詳細（相手ユーザー情報・合意額・案件） ---- */
   const [detail, setDetail] = useState<TransactionDetail | null>(null);
@@ -208,12 +211,17 @@ export default function OperatorChatPage() {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
+    setSideFailed(false);
+    setSideLoading(true);
     (async () => {
       try {
         const list = await listTransactions(token, { limit: LIST_MAX_LIMIT, offset: 0 });
         if (!cancelled) setTransactions(list);
       } catch (e) {
-        if (!cancelled) showToast(toDisplayMessage(e, "案件一覧の取得に失敗しました"));
+        if (!cancelled) {
+          setSideFailed(true);
+          showToast(toDisplayMessage(e, "案件一覧の取得に失敗しました"));
+        }
       } finally {
         if (!cancelled) setSideLoading(false);
       }
@@ -221,7 +229,7 @@ export default function OperatorChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, sideAttempt]);
 
   /* ---- 成約詳細取得 ---- */
   const reloadDetail = useCallback(async () => {
@@ -552,6 +560,13 @@ export default function OperatorChatPage() {
           <div className="case-sidebar-head">交渉中の案件</div>
           {sideLoading ? (
             <div style={{ padding: 14, fontSize: 15, color: "var(--body-soft)" }}>読み込み中…</div>
+          ) : sideFailed ? (
+            <div role="alert" style={{ padding: 14, fontSize: 15, color: "var(--danger)" }}>
+              案件一覧を読み込めませんでした
+              <button type="button" className="btn btn-ghost" style={{ marginTop: 8 }} onClick={() => setSideAttempt((n) => n + 1)}>
+                再読み込み
+              </button>
+            </div>
           ) : transactions.length === 0 ? (
             <div style={{ padding: 14, fontSize: 15, color: "var(--body-soft)" }}>成約済みの案件はありません</div>
           ) : (
@@ -654,14 +669,14 @@ export default function OperatorChatPage() {
               ) : null}
 
               {messagesError ? (
-                <div style={{ padding: "8px 20px", fontSize: 15, color: "var(--danger)" }}>{messagesError}</div>
+                <div role="alert" style={{ padding: "8px 20px", fontSize: 15, color: "var(--danger)" }}>{messagesError}</div>
               ) : null}
 
               {/* メッセージ */}
               <div className="messages-area" ref={messagesRef}>
                 {/* 空状態の案内は進行中の取引だけに出す。終了済みでは日程提案ができず
                     上部の終了案内とも重なるため、空状態ごと出さない（2026-09-25 モバイル監査）。 */}
-                {messages.length === 0 && !isClosed ? (
+                {messages.length === 0 && !isClosed && !messagesError ? (
                   <div className="ch-empty">
                     まだメッセージはありません。
                     <br />
