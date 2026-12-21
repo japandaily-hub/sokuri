@@ -6,6 +6,7 @@ import {
   isRemoteApiAllowedInDev,
   serverBackendApiBaseCandidates,
 } from "./src/lib/backend-api-base";
+import { buildCspHeaderValue, CSP_HEADER_NAME } from "./src/lib/csp";
 
 /**
  * Next.js 設定。
@@ -45,6 +46,7 @@ const nextConfig: NextConfig = {
    * - Referrer-Policy: クロスサイトリーク低減
    * - Permissions-Policy: camera は同一オリジンに限定（capture="environment" 使用のため）
    * - X-Frame-Options: clickjacking 対策（DENY）
+   * - Content-Security-Policy-Report-Only: 違反の報告だけで何も止めない（src/lib/csp.ts）
    */
   async headers() {
     return [
@@ -62,6 +64,13 @@ const nextConfig: NextConfig = {
             value: "camera=(self), microphone=(), geolocation=()",
           },
           { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: CSP_HEADER_NAME,
+            value: buildCspHeaderValue({
+              apiUrl: process.env.NEXT_PUBLIC_API_URL,
+              isDev: process.env.NODE_ENV !== "production",
+            }),
+          },
         ],
       },
     ];
