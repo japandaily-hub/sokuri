@@ -206,3 +206,149 @@ async def test_release_dependency_discards_uncommitted_changes(db_session):
     await _run()
     assert not db_session.in_transaction()
     assert await db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+# ──────────────── 本文の受信・外部待ちの間に接続を持たない ────────────────
+
+
+async def test_photo_upload_holds_no_connection_while_receiving_and_saving(
+    client, pool_engine, monkeypatch
+):
+    from app.services import storage
+
+    seen: list[int] = []
+
+    async def _body() -> AsyncIterator[bytes]:
+        seen.append(pool_engine.pool.checkedout())
+        yield _JPEG
+
+    async def _save(*_args: Any) -> None:
+        seen.append(pool_engine.pool.checkedout())
+
+    monkeypatch.setattr(storage, "save_bytes", _save)
+    user = await _signup_user(client)
+    r = await client.put(
+        f"/api/v1/upload/{uuid.uuid4().hex}.jpg", content=_body(), headers=_auth(user)
+    )
+    assert r.status_code == 204, r.text
+    assert seen == [0, 0]
+
+
+async def test_license_upload_holds_no_connection_while_receiving(client, pool_engine):
+    operator, _ = await _signup_operator(client, active=False)
+    boundary = "kdzboundary"
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n'
+        "Content-Type: image/jpeg\r\n\r\n"
+    ).encode()
+    seen: list[int] = []
+
+    async def _body() -> AsyncIterator[bytes]:
+        seen.append(pool_engine.pool.checkedout())
+        yield head + _JPEG + f"\r\n--{boundary}--\r\n".encode()
+
+    r = await client.post(
+        "/api/v1/operator/license-image",
+        content=_body(),
+        headers={**_auth(operator), "Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    assert r.status_code == 200, r.text
+    assert seen == [0]
+
+
+async def test_license_upload_rechecks_operator_after_body(client, pool_engine):
+    """本文の受信中に退会した業者の画像は保存しない（退会で消した書類を書き戻さない）。"""
+    from datetime import datetime, timezone
+
+    from app.db import session as db_session_module
+
+    operator, operator_id = await _signup_operator(client)
+    boundary = "kdzboundary"
+
+    async def _body() -> AsyncIterator[bytes]:
+        async with db_session_module.AsyncSessionLocal() as session:
+            row = await session.get(Operator, operator_id)
+            assert row is not None
+            row.deleted_at = datetime.now(timezone.utc)
+            await session.commit()
+        yield (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n\r\n'
+        ).encode() + _JPEG + f"\r\n--{boundary}--\r\n".encode()
+
+    r = await client.post(
+        "/api/v1/operator/license-image",
+        content=_body(),
+        headers={**_auth(operator), "Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    assert r.status_code == 401, r.text
+    async with db_session_module.AsyncSessionLocal() as session:
+        row = await session.get(Operator, operator_id)
+        assert row is not None and row.license_image_uploaded_at is None
+
+
+async def test_upload_returns_503_when_all_slots_are_busy(client, monkeypatch):
+    import asyncio
+
+    from app.services import upload_slots
+
+    user = await _signup_user(client)
+    monkeypatch.setattr(upload_slots, "_semaphore", asyncio.Semaphore(0))
+    monkeypatch.setattr(upload_slots, "UPLOAD_SLOT_WAIT_SEC", 0.05)
+    r = await client.put(f"/api/v1/upload/{uuid.uuid4().hex}.jpg", content=_JPEG, headers=_auth(user))
+    assert r.status_code == 503, r.text
+    assert r.headers["retry-after"] == "10"
+
+
+async def test_analyze_waits_for_ai_without_connection_and_times_out(
+    client, pool_engine, monkeypatch
+):
+    import asyncio
+
+    from app.api.v1.endpoints import analyze
+
+    seen: list[int] = []
+
+    async def _slow(_image: str) -> None:
+        seen.append(pool_engine.pool.checkedout())
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(analyze, "analyze_image", _slow)
+    monkeypatch.setattr(analyze, "_ANALYZE_DEADLINE_SEC", 0.05)
+    user = await _signup_user(client)
+    r = await client.post(
+        "/api/v1/analyze", json={"base_image": "data:image/jpeg;base64,AAAA"}, headers=_auth(user)
+    )
+    assert r.status_code == 503, r.text
+    assert seen == [0]
+
+
+async def test_add_item_photo_checks_storage_without_connection_and_after_authz(
+    client, pool_engine, monkeypatch
+):
+    from app.services import storage
+
+    seen: list[int] = []
+
+    async def _exists(_key: str) -> bool:
+        seen.append(pool_engine.pool.checkedout())
+        return True
+
+    monkeypatch.setattr(storage, "exists", _exists)
+    owner = await _signup_user(client)
+    other = await _signup_user(client)
+    r = await client.post(
+        "/api/v1/cases",
+        json={**_case_payload(), "items": [{"name": "冷蔵庫", "photos": [{"storage_key": f"{uuid.uuid4().hex}.jpg"}]}]},
+        headers=_auth(owner),
+    )
+    assert r.status_code == 201, r.text
+    case = r.json()
+    url = f"/api/v1/cases/{case['id']}/items/{case['items'][0]['id']}/photos"
+    body = {"storage_key": f"{uuid.uuid4().hex}.jpg"}
+
+    r = await client.post(url, json=body, headers=_auth(other))
+    assert r.status_code == 403, r.text
+    assert seen == []  # 所有者でない利用者にはファイルの有無を調べない
+    r = await client.post(url, json=body, headers=_auth(owner))
+    assert r.status_code == 201, r.text
+    assert seen == [0]
