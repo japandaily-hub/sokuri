@@ -85,6 +85,13 @@ const BANNED: ReadonlyArray<readonly [string, string, readonly string[]?]> = [
   ["審査時に確認させていただきます", "N-6: 特商法の遵守を審査で確認する実装はない"],
   ["チャットで調整します", "N-13: 日程は取引画面で業者が出す候補から選ぶ"],
   ["SSL暗号化通信", "N-15: 実際は TLS"],
+  ["業者との合意が必要", "キャンセルは完了前なら当事者の一方の操作でできる（transactions.py の cancel）"],
+  [
+    "成約後にご案内します",
+    "運営から支払い方法を案内する機能は無い",
+    ["legal/page.tsx", "faq/page.tsx", "privacy/page.tsx", "verify-email/page.tsx", "business/page.tsx"],
+  ],
+  ["何度でも引き上げ", "引き上げは1回1,000円以上・1入札20回まで（core/limits.py）", ["terms/TermsTabs.tsx"]],
 ];
 
 describe("公開ページに禁止表現が残っていない", () => {
@@ -123,6 +130,15 @@ describe("必須の表記がある", () => {
     for (const needle of ["外国にある事業者", "Google LLC", "米国", "Sendinblue SAS", "フランス"]) {
       assert.ok(body.includes(needle), needle);
     }
+  });
+
+  it("規約の引き上げの幅と回数が backend の上限値と一致する", () => {
+    const limits = readFileSync(join(process.cwd(), "..", "backend", "app", "core", "limits.py"), "utf8");
+    const step = Number(limits.match(/^BID_RAISE_MIN_STEP = (\d+)/m)?.[1]);
+    const max = Number(limits.match(/^MAX_BID_REVISIONS = (\d+)/m)?.[1]);
+    const body = codeWithoutComments("terms/TermsTabs.tsx");
+    assert.ok(body.includes(`${step.toLocaleString("en-US")}円以上`), `step=${step}`);
+    assert.ok(body.includes(`${max}回まで`), `max=${max}`);
   });
 
   it("訪問時の本人確認の注記が、氏名・電話を渡さない旨と同じ場所にある（H-4）", () => {

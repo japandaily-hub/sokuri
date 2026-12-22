@@ -1,9 +1,9 @@
 /**
  * case-detail-view の回帰テスト。実行（cwd は web）: node --experimental-strip-types --test src/lib/case-detail-view.test.mts
  */
-import test from "node:test";
+import test, { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CASE_PROGRESS_ALL_DONE, CASE_PROGRESS_STEPS, buildHousingAttributes, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "./case-detail-view.ts";
+import { CASE_PROGRESS_ALL_DONE, CASE_PROGRESS_STEPS, buildHousingAttributes, resolveBidListState, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "./case-detail-view.ts";
 
 test("案件IDはUUID形式のみ受け付ける", () => {
   assert.equal(isCaseIdFormat("c1358ff2-7d6a-4c1e-9d3a-0123456789ab"), true);
@@ -98,4 +98,18 @@ test("進み具合: done/now/todo の組み立て（全部済みのとき now �
   assert.deepEqual(states(3), ["done", "done", "done", "now"]);
   assert.deepEqual(states(CASE_PROGRESS_ALL_DONE), ["done", "done", "done", "done"]);
   assert.equal(states(CASE_PROGRESS_ALL_DONE).includes("now"), false);
+});
+
+describe("resolveBidListState（取得失敗を 0 件にしない）", () => {
+  it("一度も取れていなければ、失敗は failed・未完了は loading", () => {
+    assert.equal(resolveBidListState({ loaded: false, failed: true, count: 0 }), "failed");
+    assert.equal(resolveBidListState({ loaded: false, failed: false, count: 0 }), "loading");
+  });
+  it("0 件の表示は取得に成功したときだけ", () => {
+    assert.equal(resolveBidListState({ loaded: true, failed: false, count: 0 }), "empty");
+    assert.equal(resolveBidListState({ loaded: true, failed: true, count: 0 }), "failed");
+  });
+  it("取得済みの入札は再取得に失敗しても見せる", () => {
+    assert.equal(resolveBidListState({ loaded: true, failed: true, count: 2 }), "list");
+  });
 });

@@ -163,6 +163,12 @@
 .create-page .purpose-card { border: 1.5px solid var(--line); border-radius: var(--radius-s); padding: 14px 16px; cursor: pointer; font-family: var(--head); font-weight: 600; font-size: 15px; color: var(--ink); text-align: left; background: var(--white); transition: border-color .2s, background .2s, box-shadow .2s; }
 .create-page .purpose-card:hover { border-color: var(--blue); background: var(--pale); }
 .create-page .purpose-card.selected { border-color: var(--blue); background: var(--pale); box-shadow: none; color: var(--blue); }
+.create-page .purpose-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.create-page .relogin-banner > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.create-page .relogin-banner p { margin: 0 0 8px; }
+.create-page .relogin-banner ol { margin: 0 0 12px; padding-left: 1.4em; list-style: decimal; }
+.create-page .relogin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.create-page button:disabled.step1-back-link, .create-page button:disabled.item-delete-link, .create-page .item-card-actions button:disabled { opacity: .5; cursor: not-allowed; }
 
 .create-page .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .create-page .hint-banner { background: var(--pale); border-radius: var(--radius-s); padding: 14px 18px; margin-bottom: 20px; font-size: 15px; color: var(--body); display: flex; gap: 10px; align-items: flex-start; line-height: 1.75; }

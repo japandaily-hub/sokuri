@@ -75,7 +75,7 @@ def upgrade() -> None:
               -- 既存コメントは投稿時に連絡先ガードを通っていないため、URL・メール・
               -- 電話番号らしき文字列を含むものは抜粋にコピーしない（本文は /vendors/{id} で
               -- 従来どおり表示される。運営が hide で個別に非表示化できる）。
-              AND r.comment !~* '(https?://|www\.|@|[0-9]{2,4}-?[0-9]{2,4}-?[0-9]{3,4})'
+              AND r.comment !~* '(https?://|www\\.|@|[0-9]{2,4}-?[0-9]{2,4}-?[0-9]{3,4})'
             ORDER BY b.operator_id, r.created_at DESC, r.id DESC
         ) AS s
         WHERE o.id = s.operator_id

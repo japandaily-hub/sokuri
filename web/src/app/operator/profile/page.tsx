@@ -189,6 +189,8 @@ export default function OperatorProfilePage() {
 
   /* ---- トースト ---- */
   const [toast, setToast] = useState<string | null>(null);
+  // 保存の失敗は数秒で消えるトーストではなく、保存バーに残す（消えると保存できたと誤解される）。
+  const [saveError, setSaveError] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   function showToast(msg: string) {
     setToast(msg);
@@ -307,6 +309,7 @@ export default function OperatorProfilePage() {
   async function onSave() {
     if (!dirty || !token || saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const updated = await updateOperatorProfile(toUpdatePayload(state), token);
       setProfile(updated);
@@ -315,13 +318,14 @@ export default function OperatorProfilePage() {
       setState(formState);
       showToast("保存しました");
     } catch (e) {
-      showToast(toDisplayMessage(e, "保存に失敗しました"));
+      setSaveError(toDisplayMessage(e, "保存に失敗しました"));
     } finally {
       setSaving(false);
     }
   }
   function onRevert() {
     setState(initialState);
+    setSaveError(null);
     showToast("変更を破棄しました");
   }
 
@@ -337,7 +341,10 @@ export default function OperatorProfilePage() {
     return (
       <div className="op-profile">
         <div style={{ padding: 60, textAlign: "center", color: "var(--body-soft)" }}>
-          {loadError ?? "プロフィールが見つかりません。"}
+          <p role="alert">{loadError ?? "プロフィールが見つかりません。"}</p>
+          <button type="button" className="btn btn-ghost" style={{ marginTop: 16 }} onClick={() => void load()}>
+            再読み込み
+          </button>
         </div>
       </div>
     );
@@ -787,7 +794,7 @@ export default function OperatorProfilePage() {
         <div className="save-bar-inner">
           <span className="save-bar-text">
             <span className="save-dot" aria-hidden="true" />
-            未保存の変更があります
+            {saveError ? <span role="alert">{saveError}</span> : "未保存の変更があります"}
           </span>
           <div className="save-bar-actions">
             <button type="button" className="btn-revert" onClick={onRevert} disabled={!dirty || saving}>

@@ -472,7 +472,7 @@ async def test_raise_bid_rechecks_suspension_after_lock_403(
         return None
 
     with patch(
-        "app.api.v1.endpoints.bids.lock_operator_row", side_effect=_fake_lock_operator_row
+        "app.api.deps.lock_operator_row", side_effect=_fake_lock_operator_row
     ):
         r = await client.patch(
             f"/api/v1/cases/{case.id}/bids/me",
@@ -501,7 +501,7 @@ async def test_raise_bid_rechecks_deletion_after_lock_401(
     await _make_bid(db_session, case, operator, amount=30000)
 
     with patch(
-        "app.api.v1.endpoints.bids.lock_operator_row",
+        "app.api.deps.lock_operator_row",
         new=AsyncMock(return_value=datetime.now(timezone.utc)),
     ):
         r = await client.patch(

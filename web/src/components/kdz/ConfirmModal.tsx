@@ -98,6 +98,11 @@ export function ConfirmModal({
     };
   }, []);
 
+  // 失敗の表示が出たら「キャンセル」へフォーカスを戻す（実行中は両ボタンが disabled になりフォーカスが外れる）。
+  useEffect(() => {
+    if (error && !busy) cancelBtnRef.current?.focus();
+  }, [error, busy]);
+
   // Esc で閉じる・Tab/Shift+Tab をダイアログ内に循環させる簡易フォーカストラップ。
   // busy 中（送信処理の最中）は Esc での取消を無効化する（r8-fix-frontend4 L-1: in-flight の
   // 結果表示が行き場を失う退会モーダル等の回帰防止）。Tab トラップ自体は busy 中も維持する。

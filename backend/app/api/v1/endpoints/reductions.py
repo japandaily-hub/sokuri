@@ -30,6 +30,7 @@ from app.schemas_katadzuke import (
 )
 from app.services import notify_dispatch
 from app.services.case_lock import lock_transaction_rows
+from app.services.visit_schedule import today_jst
 
 logger = logging.getLogger(__name__)
 
@@ -85,9 +86,16 @@ async def create_reduction(
     # すると、uq_reduction_requests_pending（pending 2行のみを禁じる）を素通りして
     # 3件目が入りうる（r8-review M-6）。当事者経路と同一のロック規約
     # （Case → Transaction）に参加し、ロック後に読み直してから判定する。
-    # 認可判定より前にロックを取るが、対象は「自分が当事者でない成約」でも
-    # transaction_id を知る必要があり、かつ保持は本リクエスト内の数ms（admin の
-    # 強制終了・transactions.cancel と同じ作法）のためロック争奪DoSの実効性は無い。
+    # 当事者でない業者には行ロックを取らせない（ロック後にも同じ判定をやり直す）。
+    party_id = await session.scalar(
+        select(Bid.operator_id)
+        .join(Transaction, Transaction.bid_id == Bid.id)
+        .where(Transaction.id == transaction_id)
+    )
+    if party_id is not None and party_id != operator.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="この成約への権限がありません。"
+        )
     if await lock_transaction_rows(session, transaction_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="成約情報が見つかりません。"
@@ -101,6 +109,22 @@ async def create_reduction(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="減額申請できる状態ではありません。",
+        )
+    # 利用規約 第5条: 減額は訪問時に品物を実際に確認した場合にのみ可能。訪問日が確定し、
+    # その日（日本時間）を迎えてから受け付ける（request_completion の訪問日ゲートと同じ基準）。
+    # 時刻は見ない（同じ日の早めの到着を止めない）。visit_time_slot の文字列は解釈しない。
+    # visiting なのに visit_date が無いデータは日付で判定できないため受け付ける（日程の確定は
+    # 済んでおり、後から日付を入れる手段が無く止めると恒久的に申請できない。成立には依頼者の
+    # 承認が要る）。
+    if txn.status != "visiting":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="減額申請は、訪問日程が確定し、訪問日を迎えてから行えます。",
+        )
+    if txn.visit_date is not None and txn.visit_date > today_jst():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"減額申請は訪問日（{txn.visit_date.month}月{txn.visit_date.day}日）以降に行えます。",
         )
     if any(r.status == "pending" for r in txn.reduction_requests):
         raise HTTPException(
@@ -121,7 +145,7 @@ async def create_reduction(
     original = txn.final_amount if txn.final_amount is not None else txn.initial_amount
     if body.requested_amount >= original:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="減額後の金額は現在の金額より小さい必要があります。",
         )
 

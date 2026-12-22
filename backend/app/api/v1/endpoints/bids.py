@@ -12,10 +12,11 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import (
     Actor,
-    assert_operator_not_suspended,
+    assert_operator_verified,
     get_case_viewer_actor,
     get_current_user,
     get_verified_operator,
+    relock_operator,
 )
 from app.core.limits import BID_RAISE_MIN_STEP, MAX_BID_REVISIONS
 from app.db.models.bid import (
@@ -173,6 +174,10 @@ async def create_bid(
     # Case行をロックする（TOCTOU対策。create_bid のみこのロック規約に未参加
     # だった。security review 指摘対応）。
     await lock_case_row(session, case_id)
+    # 案件のロック待ちの間に停止・退会・承認取消された業者の入札を残さない
+    # （update_my_bid と同じ再確認。Case → Operator の順でロックする）。
+    await relock_operator(session, operator)
+    assert_operator_verified(operator)
     case = await _get_case(session, case_id)
     if case.status not in ("open", "bidding"):
         raise HTTPException(
@@ -196,7 +201,7 @@ async def create_bid(
     # 埋め込みは利用規約の禁止行為のため、入札作成時に拒否する（security review Low指摘対応）。
     if contains_contact_info(body.message):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="入札メッセージに連絡先（電話番号・メールアドレス）やURLは記載できません。",
         )
 
@@ -261,24 +266,12 @@ async def update_my_bid(
     """
     await lock_case_row(session, case_id)
     # security review Low指摘対応: cancel_case/select と同じ理由で、自社
-    # Operator行もロックし停止（is_suspended）・退会（deleted_at）を同一
+    # Operator行もロックし停止（is_suspended）・退会（deleted_at）・承認状態を同一
     # トランザクション内で再検証する（停止処理との競合窓を閉じる。
     # get_verified_operator の判定は依存性解決時点のスナップショットのため、
     # 直後に運営が当該業者を停止しても本処理は素通りしてしまう）。
-    operator_deleted_at = await lock_operator_row(session, operator.id)
-    if operator_deleted_at is not None:
-        # get_current_operator の論理削除ゲート（_CRED_EXC・401）と同一の
-        # 契約に揃える（退会済みトークンは呼び出し経路によらず同じ扱いにする）。
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials. Please log in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    await session.refresh(operator)
-    # get_current_operator と同一の SUSPENDED_ACCOUNT_DETAIL（403）を再利用する
-    # （security review Low指摘対応: ロック取得後の最新状態で停止処理との
-    # 競合を再検証する）。
-    assert_operator_not_suspended(operator)
+    await relock_operator(session, operator)
+    assert_operator_verified(operator)
 
     case = await _get_case(session, case_id)
     if case.status not in ("open", "bidding"):
@@ -329,7 +322,7 @@ async def update_my_bid(
     # 作成時に既に検査済みのため再検査不要）。
     if message_provided and contains_contact_info(new_message):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="入札メッセージに連絡先（電話番号・メールアドレス）やURLは記載できません。",
         )
 
@@ -452,6 +445,23 @@ async def select_bid(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="この入札は選択できません。"
         )
+    # 退会済み（deleted_at 非null）業者も選択不可（r8-review H-1）。
+    # ここは退会（operator_profile.delete_my_operator_account）との**直列化点**
+    # でもある: Operator行を FOR UPDATE で掴んでから ``deleted_at`` を同一
+    # トランザクション内で再読込する。退会側が先にこの行を掴んでいれば本文の
+    # ロック取得がブロックされ、解放後に読む値は必ずコミット済みになる（＝退会
+    # commit 後の落札は必ず409）。逆順なら退会側が本成約を検出して409になる。
+    # ロック順序は Case（上の lock_case_row）→ Operator。退会側はCase行を掴まない
+    # ため循環は生じない。identity map 上の ``target.operator`` は共有セッションの
+    # テストハーネスで陳腐化しうるため、判定には必ずこの再読込値を使う。
+    operator_deleted_at = await lock_operator_row(session, target.operator_id)
+    if operator_deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この業者は退会済みのため選択できません。運営にお問い合わせください。",
+        )
+    # 停止・承認取り消しも、業者行のロック後に読み直した値で判定する（ロック待ちの間に変わりうる）。
+    await session.refresh(target.operator)
     # 入札後に運営が業者を停止した場合、その入札を選択すると「成立直後から
     # 業者側の全操作が403（deps.assert_operator_not_suspended）になる成約」が
     # 生まれ、依頼者は他の入札を捨てた上で詰む。ロック取得後（＝停止操作との
@@ -470,21 +480,6 @@ async def select_bid(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="この業者は現在選択できません。運営にお問い合わせください。",
-        )
-    # 退会済み（deleted_at 非null）業者も選択不可（r8-review H-1）。
-    # ここは退会（operator_profile.delete_my_operator_account）との**直列化点**
-    # でもある: Operator行を FOR UPDATE で掴んでから ``deleted_at`` を同一
-    # トランザクション内で再読込する。退会側が先にこの行を掴んでいれば本文の
-    # ロック取得がブロックされ、解放後に読む値は必ずコミット済みになる（＝退会
-    # commit 後の落札は必ず409）。逆順なら退会側が本成約を検出して409になる。
-    # ロック順序は Case（上の lock_case_row）→ Operator。退会側はCase行を掴まない
-    # ため循環は生じない。identity map 上の ``target.operator`` は共有セッションの
-    # テストハーネスで陳腐化しうるため、判定には必ずこの再読込値を使う。
-    operator_deleted_at = await lock_operator_row(session, target.operator_id)
-    if operator_deleted_at is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="この業者は退会済みのため選択できません。運営にお問い合わせください。",
         )
 
     # 条件付きUPDATE（status=pendingであることをWHERE句で再検証してから更新）。

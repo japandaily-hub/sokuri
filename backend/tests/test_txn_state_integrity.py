@@ -29,6 +29,7 @@ from app.db.models.bid import Bid
 from app.db.models.operator import Operator
 from app.db.models.transaction import Cancellation, ReductionRequest, Transaction
 from app.db.models.user import User
+from app.services.visit_schedule import today_jst
 from app.db.session import get_session
 
 
@@ -163,6 +164,16 @@ async def _create_transaction(
     return case["id"], r.json()["id"]
 
 
+async def _confirm_visit_today(client: AsyncClient, user_token: str, txn_id: str) -> None:
+    """当日（日本時間）で日程を確定する（減額申請は訪問日を迎えてから受け付ける）。"""
+    r = await client.post(
+        f"/api/v1/transactions/{txn_id}/schedule/confirm",
+        json={"visit_date": today_jst().isoformat(), "visit_time_slot": "時間指定なし"},
+        headers=_auth(user_token),
+    )
+    assert r.status_code == 200, r.text
+
+
 # ──────────────── 1. 減額申請のガード（flow ADD-2 / backend M-3） ────────────────
 
 
@@ -174,6 +185,7 @@ async def test_decide_reduction_rejected_after_completion(
     user_token = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "op1@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
@@ -231,6 +243,7 @@ async def test_decide_reduction_rejected_after_cancel(
     user_token = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "op1@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
@@ -266,6 +279,7 @@ async def test_reduction_can_be_resubmitted_after_rejection(
     user_token = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "op1@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
@@ -525,6 +539,7 @@ async def test_reduction_pending_unique_index(client: AsyncClient, db_session: A
     user_token = await _signup_user(client)
     op_token, op_id = await _verified_operator(client, admin_token, "op1@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",

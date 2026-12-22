@@ -12,7 +12,7 @@
 
 import "../operator-shared.css";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { OperatorHeader } from "@/components/kdz/OperatorHeader";
 import { ApprovalPendingNotice } from "@/components/kdz/ApprovalPendingNotice";
@@ -152,9 +152,12 @@ export default function OperatorCasesPage() {
   // 一致する間は「さらに読み込む」余地があると判断する（総件数は応答に含まれない）。
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // 追加読み込みの失敗は、押したボタンのそばに出す。
+  const [moreError, setMoreError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!token) return;
+    setError(null);
     listOpenCases(token, { limit: LIST_DEFAULT_LIMIT, offset: 0 })
       .then((res) => {
         setCases(res);
@@ -173,15 +176,20 @@ export default function OperatorCasesPage() {
       });
   }, [token]);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   async function loadMore() {
     if (!token || loadingMore) return;
     setLoadingMore(true);
+    setMoreError(null);
     try {
       const res = await listOpenCases(token, { limit: LIST_DEFAULT_LIMIT, offset: cases?.length ?? 0 });
       setCases((prev) => dedupeById([...(prev ?? []), ...res]));
       setHasMore(res.length === LIST_DEFAULT_LIMIT);
     } catch (e) {
-      setError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
+      setMoreError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
     } finally {
       setLoadingMore(false);
     }
@@ -254,7 +262,13 @@ export default function OperatorCasesPage() {
             <ApprovalPendingNotice hasLicenseImage={hasLicense} vendorStatus={vendorStatus} />
           ) : (
             <>
-              {error ? <div className="op-alert error">{error}</div> : null}
+              {error ? <div className="op-alert error" role="alert">{error}</div> : null}
+              {/* 取得に失敗したときは一覧や「条件に合う案件はありません」を出さず、再読み込みだけを出す。 */}
+              {cases === null && error ? (
+                <button type="button" className="btn btn-ghost" onClick={load}>
+                  再読み込み
+                </button>
+              ) : null}
 
               {cases && cases.length > 0 ? (
                 <div className="lot-filters" role="group" aria-label="案件の絞り込み">
@@ -290,7 +304,7 @@ export default function OperatorCasesPage() {
                   <h3>現在、入札可能な案件はありません</h3>
                   <p>新しい案件が出品されると、ここに表示されます。</p>
                 </div>
-              ) : (
+              ) : cases === null ? null : (
                 <div className="lot-list">
                   {visibleCases.map((c) => (
                     <LotCard c={c} key={c.id} />
@@ -308,6 +322,7 @@ export default function OperatorCasesPage() {
                   </button>
                 </div>
               ) : null}
+              {moreError ? <div className="op-alert error" role="alert">{moreError}</div> : null}
             </>
           )}
         </div>

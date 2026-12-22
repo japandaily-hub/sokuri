@@ -421,6 +421,18 @@ async def s3_reduction_triple(
     """(3) 減額申請の同時3連投 → pending は1件のみ（部分一意索引）。加えて逐次の上限2回も確認。"""
     for i in range(ROUNDS):
         txn_id, op_token = await new_transaction(c, admin_token, user_token, f"s3{i}")
+        # 減額申請は訪問日を迎えてから受け付けるため、当日（日本時間）で日程を確定しておく。
+        must(
+            await c.post(
+                f"{V1}/transactions/{txn_id}/schedule/confirm",
+                json={
+                    "visit_date": (datetime.now(timezone.utc) + timedelta(hours=9)).date().isoformat(),
+                    "visit_time_slot": "時間指定なし",
+                },
+                headers=auth(user_token),
+            ),
+            200,
+        )
 
         def reduce(n: int) -> Any:
             async def _call(cc: httpx.AsyncClient) -> httpx.Response:
@@ -1406,6 +1418,58 @@ async def s11_schedule_propose_vs_accept(
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
+async def s12_user_withdrawal_vs_select(
+    c: httpx.AsyncClient, pg: asyncpg.Connection, admin_token: str, sc: Scenario
+) -> None:
+    """(12) 依頼者の退会と同時の select_bid → 住所・連絡先を消した依頼者の進行中成約が生まれない。"""
+    for i in range(ROUNDS):
+        op_token, _ = await new_operator(c, admin_token, f"s12{i}")
+        user_token, user = await signup_user(c, f"pgs12-{RUN_ID}-{i}@example.com", "退会 花子")
+        case_id = await new_case(c, user_token)
+        bid_id = await new_bid(c, op_token, case_id, 25000)
+
+        async def do_select(cc: httpx.AsyncClient) -> httpx.Response:
+            return await cc.post(
+                f"{V1}/cases/{case_id}/bids/{bid_id}/select", headers=auth(user_token)
+            )
+
+        async def do_delete(cc: httpx.AsyncClient) -> httpx.Response:
+            return await cc.request(
+                "DELETE",
+                f"{V1}/users/me",
+                json={"confirm": True, "password": PASSWORD},
+                headers=auth(user_token),
+            )
+
+        rs = await volley(do_select, do_delete)
+        sel, dele = rs[0].status_code, rs[1].status_code
+        deleted_at = await pg.fetchval(
+            "SELECT deleted_at FROM users WHERE id = $1", uuid.UUID(user["id"])
+        )
+        address = await pg.fetchval(
+            "SELECT address_detail FROM cases WHERE id = $1", uuid.UUID(case_id)
+        )
+        n_active = await pg.fetchval(
+            "SELECT count(*) FROM transactions WHERE case_id = $1"
+            " AND status NOT IN ('completed', 'cancelled')",
+            uuid.UUID(case_id),
+        )
+        sc.codes.append(f"r{i}: select={sel} delete={dele}")
+        sc.facts.append(
+            f"r{i}: deleted_at={'set' if deleted_at else 'null'}"
+            f" address={'set' if address else 'null'} active_txn={n_active}"
+        )
+        sc.check(
+            n_active == 0 or (deleted_at is None and address is not None),
+            f"r{i}: 退会済みまたは住所の無い依頼者に進行中の成約が残った",
+        )
+        # 選択が先なら退会は 409。退会が先なら選択は 409（案件が取り下げ済み）か 401（認証の失効）。
+        sc.check(
+            (sel == 201 and dele == 409) or (sel in (401, 409) and dele == 200),
+            f"r{i}: 想定外の応答 select={sel} delete={dele}",
+        )
+
+
 async def run() -> int:
     # S7 は接続先 DB の admin を一時的に一般ユーザーへ外すため、使い捨ての検証 DB（ローカル・
     # CI のサービスコンテナ）以外では動かさない（本番や共有 DB の運営者の権限を外さない）。
@@ -1461,6 +1525,9 @@ async def run() -> int:
         "S11", "日程の提示と候補からの確定の同時実行・確定の二重押し・運営の強制終了と確定の同時実行"
     )
     scenarios.append(schedule_race)
+    # S12（依頼者の退会と業者の選択）も添字ではなく変数で渡す。
+    withdrawal_race = Scenario("S12", "依頼者の退会と同時の select_bid")
+    scenarios.append(withdrawal_race)
     try:
         async with httpx.AsyncClient(timeout=60) as c:
             admin_token, admin_user = await signup_user(c, ADMIN_EMAIL, "運営 太郎")
@@ -1491,6 +1558,7 @@ async def run() -> int:
             await s9_unsafe_input_rejected(c, pg, admin_token, user_token, scenarios[8])
             # S11 は業者の作成と運営の強制終了に admin 権限を使うため、S7 より前に流す。
             await s11_schedule_propose_vs_accept(c, pg, admin_token, user_token, schedule_race)
+            await s12_user_withdrawal_vs_select(c, pg, admin_token, withdrawal_race)
             # S7 は運営アカウントを一時的に admin から外すため、必ず最後に流す。
             await s7_last_admin_race(c, pg, admin_token, scenarios[6])
     except ApiError as exc:

@@ -42,9 +42,10 @@ import {
   toDisplayMessage,
   type TransactionDetail,
 } from "@/lib/katadzuke-api";
-import { toIsoDateString } from "@/lib/visit-slots";
+import { jstTodayIso } from "@/lib/visit-slots";
 import { meaningfulCaseSummary } from "@/lib/case-detail-view";
 import { ReviewComposer } from "@/components/kdz/ReviewComposer";
+import { validateReductionInput } from "@/lib/reduction-input";
 import { REVIEW_VERDICT_LABEL } from "@/lib/review-verdict";
 
 type ModalState = { kind: "reduction"; amount: number; reason: string } | { kind: "cancel" } | null;
@@ -67,6 +68,11 @@ export default function OperatorTransactionPage() {
   const [reason, setReason] = useState("");
   const [modal, setModal] = useState<ModalState>(null);
   const [cancelReason, setCancelReason] = useState("");
+  // 失敗は「押した場所のそば」に出す。ページ最上部の error はモーダルの裏に隠れて見えないため分ける。
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const cancelReasonLength = messageLengthState(cancelReason);
   // 2026-09-26 ボタン化: 完了確定の依頼に成功したことをこの画面滞在中だけ示す（再読込・別取引への
   // 遷移でリセットされる。サーバー側の永続状態は completion_request_count 等で判定する）。
@@ -97,17 +103,17 @@ export default function OperatorTransactionPage() {
     }
   }, [modal?.kind]);
 
-  // Escapeキー押下でモーダルを閉じる。
+  // Escapeキー押下でモーダルを閉じる（送信中は閉じない。閉じると失敗の表示先が無くなる）。
   useEffect(() => {
     if (!modal) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !busy) {
         closeModal();
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [modal]);
+  }, [modal, busy]);
 
   const reload = useCallback(async () => {
     if (!token) return;
@@ -122,15 +128,16 @@ export default function OperatorTransactionPage() {
     void reload();
   }, [reload]);
 
-  async function act(fn: () => Promise<unknown>) {
+  async function act(fn: () => Promise<unknown>, showFailure: (message: string | null) => void) {
     if (busy) return;
     setBusy(true);
     setError(null);
+    showFailure(null);
     try {
       await fn();
       await reload();
     } catch (e) {
-      setError(toDisplayMessage(e, "操作に失敗しました"));
+      showFailure(toDisplayMessage(e, "操作に失敗しました"));
     } finally {
       setBusy(false);
     }
@@ -208,8 +215,10 @@ export default function OperatorTransactionPage() {
   // 追加フィールドを返さない旧APIには count/limit/available_at が undefined のまま届き、
   // その場合は下記の判定をすべてスキップしてボタンを押せる状態のままにする
   // （409/429 は completionError に出す）。
-  const todayIso = toIsoDateString(new Date());
+  const todayIso = jstTodayIso();
   const visitNotYetArrived = txn.status === "visiting" && txn.visit_date != null && txn.visit_date > todayIso;
+  // 減額申請は訪問日を迎えてから（利用規約 第5条。backend の 409 と同じ条件）。
+  const reductionNotYetNote = txn.status === "pending" ? "減額申請は、訪問日程が確定し、訪問日を迎えてから行えます。" : visitNotYetArrived ? `減額申請は訪問日（${formatMonthDay(txn.visit_date!)}）以降に行えます。` : null;
   const completionCount = txn.completion_request_count;
   const completionLimit = txn.completion_request_limit;
   const completionAvailableAt = txn.completion_request_available_at;
@@ -244,18 +253,12 @@ export default function OperatorTransactionPage() {
 
   function openReductionModal(e: React.FormEvent) {
     e.preventDefault();
-    const value = Number(requestedAmount);
-    // 下限は原則100円。成約額が100円以下の極端なケースでは入力不能にならないよう動的に下げる
-    const reductionMin = Math.min(100, Math.max(1, currentAmount - 1));
-    if (!Number.isFinite(value) || value < reductionMin || value >= currentAmount) {
-      setError(`減額後の金額は ${reductionMin}〜${currentAmount - 1} 円で入力してください。`);
-      return;
-    }
-    if (reason.trim().length < 10) {
-      setError("減額理由は10文字以上で具体的に記入してください（必須）。");
-      return;
-    }
+    const { value, amountError, reasonError } = validateReductionInput(requestedAmount, reason, currentAmount);
+    setAmountError(amountError);
+    setReasonError(reasonError);
+    if (amountError || reasonError) return;
     setError(null);
+    setModalError(null);
     modalTriggerRef.current = reductionSubmitRef.current;
     setModal({ kind: "reduction", amount: value, reason: reason.trim() });
   }
@@ -265,7 +268,7 @@ export default function OperatorTransactionPage() {
       <OperatorHeader active="transactions" hasAttention={Boolean(pendingReduction)} />
       <main id="main">
         <div className="op-wrap narrow">
-          {error ? <div className="op-alert error">{error}</div> : null}
+          {error ? <div className="op-alert error" role="alert">{error}</div> : null}
 
           {/* ===== 概要 ===== */}
           <div className="listing-card">
@@ -299,8 +302,15 @@ export default function OperatorTransactionPage() {
             <div className="op-card">
               <h2>成約後の進め方</h2>
               <p style={{ fontSize: 15, color: "var(--body)", lineHeight: 1.85, marginTop: 8 }}>
-                <strong style={{ color: "var(--navy)" }}>買取代金のお支払い方法は、成約後にご案内します。</strong>
-                ご不明な点は運営へお問い合わせください。
+                {/* 運営から支払い方法を案内する機能は無いため約束しない。終了した取引ではチャットで送れない。 */}
+                {active ? (
+                  <>
+                    <strong style={{ color: "var(--navy)" }}>お支払いの方法と時期は、取引画面のチャットでユーザーとご確認ください。</strong>
+                    ご不明な点は運営へお問い合わせください。
+                  </>
+                ) : (
+                  "お支払いの方法と時期でご不明な点は、運営へお問い合わせください。"
+                )}
               </p>
               {/* 2026-09-26 ボタン化: 2段落目を状態で分ける。completed では依頼ボタンごと引く。 */}
               {active ? (
@@ -324,7 +334,7 @@ export default function OperatorTransactionPage() {
                     <p style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 6 }}>{completionBlockedNote}</p>
                   ) : null}
                   {completionError ? (
-                    <div className="op-alert error" style={{ marginTop: 6 }}>{completionError}</div>
+                    <div className="op-alert error" role="alert" style={{ marginTop: 6 }}>{completionError}</div>
                   ) : null}
                   {completionRequested ? (
                     <p role="status" style={{ fontSize: 15, color: "var(--green)", marginTop: 6 }}>
@@ -430,7 +440,8 @@ export default function OperatorTransactionPage() {
               </ul>
             )}
 
-            {active && !pendingReduction && reductionRemaining !== 0 ? (
+            {active && !pendingReduction && reductionNotYetNote ? <p style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 8, lineHeight: 1.8 }}>{reductionNotYetNote}</p> : null}
+            {active && !pendingReduction && !reductionNotYetNote && reductionRemaining !== 0 ? (
               <form onSubmit={openReductionModal} style={{ marginTop: txn.reduction_requests.length > 0 ? 18 : 4 }}>
                 <p style={{ fontSize: 15, color: "var(--body-soft)", marginBottom: 14, lineHeight: 1.8 }}>
                   現地確認の結果、物量・状態が想定と異なる場合のみ申請してください。現在の金額:{" "}
@@ -457,9 +468,15 @@ export default function OperatorTransactionPage() {
                       min={Math.min(100, Math.max(1, currentAmount - 1))}
                       max={currentAmount - 1}
                       value={requestedAmount}
-                      onChange={(e) => setRequestedAmount(e.target.value)}
+                      onChange={(e) => {
+                        setRequestedAmount(e.target.value);
+                        setAmountError(null);
+                      }}
+                      aria-invalid={amountError ? true : undefined}
+                      aria-describedby={amountError ? "reductionAmountError" : undefined}
                     />
                   </div>
+                  {amountError ? <p className="field-error" id="reductionAmountError" role="alert">{amountError}</p> : null}
                 </div>
                 <div className="field">
                   <label htmlFor="reductionReason">
@@ -471,10 +488,16 @@ export default function OperatorTransactionPage() {
                     minLength={10}
                     rows={3}
                     value={reason}
-                    onChange={(e) => setReason(e.target.value)}
+                    onChange={(e) => {
+                      setReason(e.target.value);
+                      setReasonError(null);
+                    }}
+                    aria-invalid={reasonError ? true : undefined}
+                    aria-describedby={reasonError ? "reductionReasonError" : undefined}
                     placeholder="現地確認の結果、想定より家電の破損が多く再販価値が下がるため"
                   />
                   <p style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 5 }}>ユーザーに表示されます。</p>
+                  {reasonError ? <p className="field-error" id="reductionReasonError" role="alert">{reasonError}</p> : null}
                 </div>
                 <button type="submit" ref={reductionSubmitRef} disabled={busy} className="btn btn-primary">
                   減額を申請する
@@ -505,6 +528,7 @@ export default function OperatorTransactionPage() {
                 onClick={(e) => {
                   modalTriggerRef.current = e.currentTarget;
                   setCancelReason("");
+                  setModalError(null);
                   setModal({ kind: "cancel" });
                 }}
                 className="btn btn-danger-ghost"
@@ -527,14 +551,19 @@ export default function OperatorTransactionPage() {
                     submitLabel="レビューを投稿"
                     busy={busy}
                     onSubmit={(value) =>
-                      act(() =>
-                        createReview(
-                          { transaction_id: txn.id, verdict: value.verdict, comment: value.comment },
-                          token!,
-                        ),
+                      act(
+                        () =>
+                          createReview(
+                            { transaction_id: txn.id, verdict: value.verdict, comment: value.comment },
+                            token!,
+                          ),
+                        setReviewError,
                       )
                     }
                   />
+                  {reviewError ? (
+                    <div className="op-alert error" role="alert" style={{ marginTop: 10 }}>{reviewError}</div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -558,6 +587,7 @@ export default function OperatorTransactionPage() {
                 <div className="modal-biz-amount" style={{ fontSize: 15, fontWeight: 600, color: "var(--body-soft)" }}>{modal.reason}</div>
               </div>
             </div>
+            {modalError ? <div className="op-alert error" role="alert">{modalError}</div> : null}
             <div className="modal-actions">
               <button type="button" ref={reductionModalFirstFieldRef} className="btn-modal-cancel" onClick={closeModal} disabled={busy}>
                 戻る
@@ -572,7 +602,7 @@ export default function OperatorTransactionPage() {
                     closeModal();
                     setRequestedAmount("");
                     setReason("");
-                  })
+                  }, setModalError)
                 }
               >
                 申請する
@@ -607,6 +637,7 @@ export default function OperatorTransactionPage() {
             <p className="modal-textarea-hint">個人情報や誹謗中傷は記載しないでください</p>
             {/* 上限と数え方は char-count（絵文字などを2文字と数えない。backend の max_length と一致） */}
             <MessageLengthCounter id="cancelReasonCount" text={cancelReason} />
+            {modalError ? <div className="op-alert error" role="alert" style={{ marginTop: 10 }}>{modalError}</div> : null}
             <div className="modal-actions">
               <button type="button" className="btn-modal-cancel" onClick={closeModal} disabled={busy}>
                 戻る
@@ -620,7 +651,7 @@ export default function OperatorTransactionPage() {
                     await cancelTransaction(txn.id, cancelReason.trim(), token!);
                     closeModal();
                     setCancelReason("");
-                  })
+                  }, setModalError)
                 }
               >
                 キャンセルする

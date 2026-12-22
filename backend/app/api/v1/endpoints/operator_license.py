@@ -9,6 +9,7 @@ GET /files/{key}、無認証capability URL）は絶対に再利用しない。�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from app.api.deps import get_current_admin, get_current_operator
+from app.api.deps import get_current_admin, get_current_operator, relock_operator
 from app.core.error_summary import describe_exception
 from app.core.http_errors import http_exception_factory
 from app.core.masking import mask_email
@@ -28,6 +29,11 @@ from app.db.models.user import User
 from app.db.session import get_session
 from app.schemas_katadzuke import OperatorLicenseImageUploadResponse
 from app.services.storage import MAX_UPLOAD_BYTES, sniff_image_ext
+from app.services.upload_slots import (
+    UPLOAD_RECEIVE_DEADLINE_SEC,
+    UPLOAD_RECEIVE_TIMEOUT,
+    upload_slot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +53,11 @@ _UNSUPPORTED_FORMAT = http_exception_factory(
     detail="対応していないファイル形式です（jpeg / png / webp のみアップロードできます）。",
 )
 _TOO_LARGE = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="ファイルサイズが上限（10MB）を超えています。",
 )
 _NO_FILE = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="ファイルが指定されていません。",
 )
 _NOT_FOUND = http_exception_factory(
@@ -93,50 +99,47 @@ async def upload_license_image(
         if declared_length is not None and declared_length > _MAX_DECLARED_CONTENT_LENGTH:
             raise _TOO_LARGE()
 
-    # max_part_size: Starlette の request.form() が受け付けるキーワード引数
-    # （このバージョンでは対応済み。inspect.signature で確認済み）。
-    # 明示指定しておくこと自体は無害だが、**実際の防御範囲には限界がある点に
-    # 注意（security review M-3対応・現状の限界）**: 現行 Starlette 実装の
-    # MultiPartParser.on_part_data は ``self._current_part.file is None``
-    # の場合（＝filename を持たない通常のフォームフィールド値）にのみ
-    # max_part_size を適用しており、filename ありのファイルパート（今回の
-    # "file" フィールド）の受信バイト数には一切適用されない（ソース確認済み。
-    # ファイル本体は SpooledTemporaryFile へ無制限に書き込まれ、1MB
-    # （spool_max_size）を超えた分はディスクへスピルする）。
-    # つまり Content-Length ヘッダ省略/chunked転送で迂回された場合、
-    # request.form() 自体がファイル全体をディスクへ書き切るまで、本関数の
-    # ハード上限（下記のチャンク読み込みループ・MAX_UPLOAD_BYTES）は効かない
-    # （＝一時ディスク使用量に対する迂回不能な多重防御にはなっていない）。
-    # 恒久対策にはアプリ層ではなく ASGIサーバー/リバースプロキシ側の
-    # リクエストボディ上限（例: uvicorn の --limit-max-requests系ではなく
-    # Nginx/Render 側の client_max_body_size 相当の設定）が必要（別途要対応・
-    # [要確認] 本番プロキシ設定の現況）。
-    form = await request.form(max_part_size=MAX_UPLOAD_BYTES)
-    upload = form.get("file")
-    # request.form()（Starlette実装）が生成するファイルフィールドは
-    # starlette.datastructures.UploadFile（fastapi.UploadFile はそのサブクラス）。
-    if upload is None or not isinstance(upload, StarletteUploadFile):
-        raise _NO_FILE()
+    # 認証で取った DB 接続を、本文の受信に入る前に返す（遅い送信でプールが埋まらないように）。
+    await session.commit()
+    async with upload_slot(operator.id):
+        # max_part_size は filename の無い値にしか効かず、ファイル本体の受信量は制限しない。
+        # chunked 送信などで Content-Length の判定を通り抜けた分は、受信量を数える
+        # BodyLimitMiddleware（app/api/body_limit.py。約11MB）が 413 で止める。
+        # MAX_UPLOAD_BYTES ちょうどの判定は、この下の読み込みループで行う。
+        try:
+            async with asyncio.timeout(UPLOAD_RECEIVE_DEADLINE_SEC):
+                form = await request.form(max_part_size=MAX_UPLOAD_BYTES)
+        except TimeoutError as exc:
+            raise UPLOAD_RECEIVE_TIMEOUT() from exc
+        upload = form.get("file")
+        # request.form()（Starlette実装）が生成するファイルフィールドは
+        # starlette.datastructures.UploadFile（fastapi.UploadFile はそのサブクラス）。
+        if upload is None or not isinstance(upload, StarletteUploadFile):
+            raise _NO_FILE()
 
-    chunks: list[bytes] = []
-    total_bytes = 0
-    while True:
-        chunk = await upload.read(_READ_CHUNK_BYTES)
-        if not chunk:
-            break
-        total_bytes += len(chunk)
-        if total_bytes > MAX_UPLOAD_BYTES:
-            raise _TOO_LARGE()
-        chunks.append(chunk)
-    await upload.close()
-    data = b"".join(chunks)
+        chunks: list[bytes] = []
+        total_bytes = 0
+        while True:
+            chunk = await upload.read(_READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > MAX_UPLOAD_BYTES:
+                raise _TOO_LARGE()
+            chunks.append(chunk)
+        await upload.close()
+        data = b"".join(chunks)
 
-    if not data:
-        raise _NO_FILE()
+        if not data:
+            raise _NO_FILE()
 
     ext = sniff_image_ext(data)
     if ext is None:
         raise _UNSUPPORTED_FORMAT()
+
+    # 受信中に退会・停止されていないかを、業者行をロックして確かめ直す（退会は画像を消すため、
+    # 再確認なしで書くと消した後に書類が残る）。ロックは下の commit まで保持される。
+    await relock_operator(session, operator)
 
     now = datetime.now(timezone.utc)
     operator.license_image_data = data

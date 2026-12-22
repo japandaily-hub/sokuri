@@ -92,8 +92,6 @@ SCHEDULE_ALREADY_CONFIRMED_DETAIL: dict[str, str] = {
 }
 # 開いたままの旧画面からの日程の送信を、何も書き込まずに止める 422（日程構造化 DESIGN §2.1・
 # §2.3・§7）。旧 web も dict の detail の message をそのまま表示するため、再読み込みを案内できる。
-# 日程まわりの 422 は数値で書く（Starlette 1.x で status.HTTP_422_UNPROCESSABLE_ENTITY が
-# 非推奨になり、後継の HTTP_422_UNPROCESSABLE_CONTENT は古い版に無いため）。
 SCHEDULE_PROPOSE_CLIENT_OUTDATED_DETAIL: dict[str, str] = {
     "code": "schedule_client_outdated",
     "message": "画面が古いため送信できませんでした。ページを再読み込みしてから、もう一度候補日を送ってください。",
@@ -197,9 +195,9 @@ async def list_transactions(
             prefecture=t.case.prefecture,
             city=t.case.city,
             company_name=t.bid.operator.company_name if actor.typ == "user" else None,
-            has_pending_reduction=any(
-                r.status == "pending" for r in t.reduction_requests
-            ),
+            # 終了した取引の未回答申請は回答できないため「申請中」にしない。
+            has_pending_reduction=t.status in _ACTIVE_TXN_STATUSES
+            and any(r.status == "pending" for r in t.reduction_requests),
             has_review=any(rv.reviewer_type == "user" for rv in t.reviews),
             unread_count=unread_map.get(t.id, 0),
             user_suspended=t.case.user_id in suspended_users,
@@ -294,8 +292,8 @@ async def _lock_txn_rows(session: AsyncSession, txn_id: uuid.UUID) -> None:
 
 async def _assert_party_before_lock(
     session: AsyncSession, txn_id: uuid.UUID, actor: Actor
-) -> None:
-    """認可（当事者性）の事前照会（軽量・ロック無し）。
+) -> str:
+    """認可（当事者性）の事前照会（軽量・ロック無し）。戻り値は ``_assert_party`` と同じ。
 
     _lock_txn_rows を認可判定より先に呼ぶと、無関係な第三者が他人の
     transaction_id を大量に送りつけるだけで正規の complete/cancel/confirm_schedule
@@ -322,11 +320,11 @@ async def _assert_party_before_lock(
     if actor.typ == "user":
         assert actor.user is not None
         if case_user_id == actor.user.id or actor.user.role == "admin":
-            return
+            return "user"
     else:
         assert actor.operator is not None
         if bid_operator_id == actor.operator.id:
-            return
+            return "operator"
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN, detail="この成約への権限がありません。"
     )
@@ -930,12 +928,13 @@ async def list_messages(
     # （L-4）。将来ページングを入れる場合、after は created_at の厳密な > 比較で、
     # 同じ DB トランザクション内で作られた行は created_at が同じになり得るため、
     # 件数で途中を切ると取りこぼす（(created_at, id) の複合カーソルが要る）。
-    txn = await _get_txn(session, transaction_id)
-    party = _assert_party(txn, actor)
+    # チャット画面は5秒ごとに呼ぶため、取引の全関連を読む _get_txn は使わず、
+    # 当事者の判定に要る列だけを読む（404 / 403 の応答は同じ）。
+    party = await _assert_party_before_lock(session, transaction_id, actor)
 
     stmt = (
         select(Message)
-        .where(Message.transaction_id == txn.id)
+        .where(Message.transaction_id == transaction_id)
         .order_by(Message.created_at.asc())
     )
     if after is not None:
@@ -1175,15 +1174,18 @@ def _assert_proposal_candidates_acceptable(
     last_day = latest_visit_date(today)
     if any(not today <= candidate.date <= last_day for candidate in candidates):
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="候補日は本日（日本時間）から1年以内の日付を選んでください。",
         )
     if any(is_candidate_expired(candidate, now) for candidate in candidates):
-        raise HTTPException(status_code=422, detail="終わった時間帯は候補にできません。")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="終わった時間帯は候補にできません。",
+        )
     # VisitCandidate は (date, start, end) で等価・ハッシュ可能な frozen dataclass。
     if len(set(candidates)) != len(candidates):
         raise HTTPException(
-            status_code=422, detail="同じ日付・時間帯の候補が重複しています。"
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="同じ日付・時間帯の候補が重複しています。"
         )
 
 
@@ -1240,7 +1242,10 @@ async def propose_schedule(
             txn.id,
             actor.id,
         )
-        raise HTTPException(status_code=422, detail=SCHEDULE_PROPOSE_CLIENT_OUTDATED_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=SCHEDULE_PROPOSE_CLIENT_OUTDATED_DETAIL,
+        )
     candidates = [
         VisitCandidate(date=candidate.date, start=candidate.start, end=candidate.end)
         for candidate in body.candidates
@@ -1389,7 +1394,10 @@ async def accept_schedule_proposal(
             proposal.id,
             parsed.version,
         )
-        raise HTTPException(status_code=422, detail=SCHEDULE_PROPOSAL_LEGACY_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=SCHEDULE_PROPOSAL_LEGACY_DETAIL,
+        )
     # 確定できるのは最新の提示だけ（ユーザー決定 2026-09-27）。最新は seq の最大値で判定する。
     if parsed.seq != await _latest_schedule_proposal_seq(session, txn.id):
         raise HTTPException(
@@ -1397,7 +1405,7 @@ async def accept_schedule_proposal(
         )
     if body.candidate_index >= len(parsed.candidates):
         raise HTTPException(
-            status_code=422, detail="候補が見つかりません。ページを再読み込みしてください。"
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="候補が見つかりません。ページを再読み込みしてください。"
         )
     candidate = parsed.candidates[body.candidate_index]
     if is_candidate_expired(candidate, _now_jst()):
@@ -1464,16 +1472,25 @@ async def confirm_schedule(
             txn.id,
             actor.id,
         )
-        raise HTTPException(status_code=422, detail=SCHEDULE_CONFIRM_CLIENT_OUTDATED_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=SCHEDULE_CONFIRM_CLIENT_OUTDATED_DETAIL,
+        )
     now = _now_jst()
     today = today_jst(now)
     if body.visit_date < today:
-        raise HTTPException(status_code=422, detail="訪問日は本日以降を指定してください。")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="訪問日は本日以降を指定してください。",
+        )
     if body.visit_date > latest_visit_date(today):
-        raise HTTPException(status_code=422, detail="訪問日は1年以内で指定してください。")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="訪問日は1年以内で指定してください。",
+        )
     if is_candidate_expired(candidate, now):
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="終わった時間帯は選べません。別の時間帯か日付をお選びください。",
         )
     note_text = body.note.strip() if body.note is not None else ""
@@ -1481,7 +1498,7 @@ async def confirm_schedule(
     # 日程検証レビュー SEC-I7）。空白だけのひとことはメッセージにならないため拒否しない。
     if note_text and _user_side_actor_role(txn, actor) == "admin":
         raise HTTPException(
-            status_code=422, detail="運営による代理の確定では、ひとことは送れません。"
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="運営による代理の確定では、ひとことは送れません。"
         )
     return await _apply_schedule_confirmation(
         session,

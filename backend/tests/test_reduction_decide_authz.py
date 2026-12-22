@@ -23,6 +23,7 @@ from app.api.v1.endpoints import reductions as reductions_module
 from app.db.models.transaction import ReductionRequest, Transaction
 from tests.test_txn_state_integrity import (
     _auth,
+    _confirm_visit_today,
     _create_transaction,
     _make_admin,
     _signup_user,
@@ -46,6 +47,7 @@ async def _setup(client: AsyncClient, db_session: AsyncSession):
     user_token = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "op_red@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
         json={"requested_amount": 20000, "reason": "想定より荷物が多かったため"},

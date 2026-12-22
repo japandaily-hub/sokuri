@@ -25,6 +25,10 @@ npm run build
 
 エラーが出た場合は修正してから次へ進む。
 
+`NEXT_PUBLIC_API_URL` が未設定・不正（http(s) の URL でない、認証情報を含む）だと、`next build` は開始時に
+失敗する（`web/next.config.ts` の検査。未設定のまま本番 API へ向かう経路は無い）。ローカルでは
+`web/.env.example` を `web/.env.local` に複製し、`http://localhost:8000/api/v1` を入れてからビルドする。
+
 > 補足: 旧 `frontend/` ディレクトリ（React Native の名残）は 2026-05-26 に削除済み。プロダクトは `web/` 単一。
 
 ---
@@ -58,7 +62,7 @@ git push -u origin main
 
    | Name | Value |
    | :-- | :-- |
-   | `NEXT_PUBLIC_API_URL` | バックエンドの API URL（例: `https://<railwayサブドメイン>.up.railway.app/api/v1`） |
+   | `NEXT_PUBLIC_API_URL` | バックエンドの API URL（例: `https://<railwayサブドメイン>.up.railway.app/api/v1`）。**必須**（未設定だとビルドが失敗する） |
 
    バックエンド URL が未確定なら暫定値で可。トップページは表示できる（査定フローはバックエンド稼働後に有効になる）。
 6. 「Deploy」を実行。数分で `https://<プロジェクト名>.vercel.app` が発行される。

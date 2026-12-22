@@ -9,10 +9,11 @@ import { Ic } from "@/components/kdz/Icons";
 import { AppHeader } from "@/components/kdz/AppHeader";
 import { useToken } from "@/components/kdz/Ui";
 import { Notice } from "@/components/kdz/Notice";
-import { stripControlCharsKeepNewlines } from "@/lib/categories";
+import { formatVisitSchedule, stripControlCharsKeepNewlines } from "@/lib/categories";
 import {
   confirmSchedule,
   getTransaction,
+  KdzApiError,
   listMessages,
   toDisplayMessage,
   type MessageOut,
@@ -24,6 +25,7 @@ import {
   jstTodayIso,
   latestProposalId,
   parseScheduleProposalMeta,
+  shiftCalendarMonth,
   type VisitTimeSlotValue,
 } from "@/lib/visit-slots";
 
@@ -84,10 +86,10 @@ function SchedulePageInner() {
   const load = useCallback(async () => {
     if (!token || !transactionId) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const d = await getTransaction(transactionId, token);
       setDetail(d);
-      setLoadError(null);
 
       let messages: MessageOut[] = [];
       try {
@@ -178,23 +180,17 @@ function SchedulePageInner() {
 
   const monthLabel = `${viewYear}年${viewMonth + 1}月`;
 
+  // 更新関数の中から別の state を更新しない（関数が2回呼ばれると年が2つ進む）。
+  function shiftMonth(delta: number) {
+    const target = shiftCalendarMonth(viewYear, viewMonth, delta);
+    setViewYear(target.year);
+    setViewMonth(target.month);
+  }
   function gotoPrevMonth() {
-    setViewMonth((m) => {
-      if (m <= 0) {
-        setViewYear((y) => y - 1);
-        return 11;
-      }
-      return m - 1;
-    });
+    shiftMonth(-1);
   }
   function gotoNextMonth() {
-    setViewMonth((m) => {
-      if (m >= 11) {
-        setViewYear((y) => y + 1);
-        return 0;
-      }
-      return m + 1;
-    });
+    shiftMonth(1);
   }
 
   function selectDay(cell: { key: string; day: number; dow: number }) {
@@ -248,6 +244,8 @@ function SchedulePageInner() {
       setDone(true);
     } catch (e) {
       setSubmitError(toDisplayMessage(e, "日程の確定に失敗しました"));
+      // 別のタブ等で先に確定・終了していた場合は、今の状態を表示し直す。
+      if (e instanceof KdzApiError && e.status === 409) void load();
     } finally {
       setSubmitting(false);
     }
@@ -274,6 +272,25 @@ function SchedulePageInner() {
     );
   }
 
+  if (!tokenLoading && !token) {
+    return (
+      <div className="schedule-page">
+        <AppHeader />
+        <div style={{ padding: 60, textAlign: "center", color: "var(--body-soft)", lineHeight: 1.8 }}>
+          <p>セッションが切れました。再ログインしてください。</p>
+          <p style={{ marginTop: 16 }}>
+            <a
+              href={`/login?callbackUrl=${encodeURIComponent(`/schedule?transaction_id=${requestedTxnId ?? ""}`)}`}
+              className="btn btn-primary"
+            >
+              ログインへ
+            </a>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (tokenLoading || (loading && !loadError)) {
     return (
       <div className="schedule-page">
@@ -288,7 +305,51 @@ function SchedulePageInner() {
       <div className="schedule-page">
         <AppHeader />
         <div style={{ padding: 60, textAlign: "center", color: "var(--body-soft)" }}>
-          {loadError ?? "成約情報が見つかりません。"}
+          <p role="alert">{loadError ?? "成約情報が見つかりません。"}</p>
+          <div style={{ marginTop: 16, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
+            <button type="button" className="btn btn-primary" onClick={() => void load()}>
+              再読み込み
+            </button>
+            <Link href="/cases" className="btn btn-ghost">
+              マイ案件一覧へ戻る
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 確定済み・完了・キャンセルの取引では日程を選ばせない（確定できるのは日程未定の間だけ）。
+  if (detail.status !== "pending") {
+    return (
+      <div className="schedule-page">
+        <AppHeader />
+        <div style={{ padding: 60, textAlign: "center", color: "var(--body-soft)", lineHeight: 1.8 }}>
+          {detail.status === "visiting" && detail.visit_date ? (
+            <>
+              <p>訪問日程は確定しています。</p>
+              <p>
+                <strong>{formatVisitSchedule(detail.visit_date, detail.visit_time_slot)}</strong>
+              </p>
+              <p>変更が必要な場合は、チャットで業者へご連絡ください。</p>
+            </>
+          ) : (
+            <p>
+              {detail.status === "completed"
+                ? "この取引は完了しています。"
+                : detail.status === "cancelled"
+                  ? "この取引はキャンセルされています。"
+                  : "この取引は、日程を選べる状態ではありません。"}
+            </p>
+          )}
+          <div style={{ marginTop: 16, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
+            <Link href={`/cases/${detail.case_id}`} className="btn btn-primary">
+              案件の画面へ戻る
+            </Link>
+            <Link href={`/chat/${transactionId}`} className="btn btn-ghost">
+              チャットを開く
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -401,6 +462,7 @@ function SchedulePageInner() {
                     key={c.key}
                     className={classes.join(" ")}
                     aria-pressed={isSelected}
+                    aria-label={c.proposed ? `${c.day}日（業者提示の候補日）` : undefined}
                     onClick={() => selectDay({ key: c.key as string, day: c.day as number, dow: c.dow })}
                   >
                     {c.day}
@@ -518,7 +580,7 @@ function SchedulePageInner() {
 
           <div className="notice-box warn">
             <Ic name="clock" />
-            訪問による買取には特定商取引法（訪問購入）の規定が適用される場合があります。クーリング・オフの可否は、品目（家具・家電等は対象外）や契約に至った経緯（ご自身の依頼で業者が訪問した場合は対象外となることがあります）によって異なります。業者から交付される書面をご確認ください。詳しくは
+            訪問による買取には特定商取引法（訪問購入）の規定が適用される場合があります。クーリング・オフの対象となるか否かは訪問購入の態様によります（対象外の物品は法令で定められています）。該当する場合の取扱いは、法令が定める書面でお知らせします（書面は買取業者から交付されます）。詳しくは
             <Link href="/legal">こちら</Link>。
           </div>
         </div>

@@ -93,3 +93,19 @@ async def db_session(db_engine, monkeypatch) -> AsyncSession:
     async with session_factory() as session:
         yield session
         await session.rollback()
+
+
+@pytest.fixture(autouse=True)
+def _reset_operator_application_mail_limits():
+    """業者事前申込のメール送信上限（プロセス内の状態）をテストごとに初期化する。
+
+    app.services.operator_application_mail_limits は、受付確認の送信件数・運営宛まとめ通知の
+    保留件数とタイマーをモジュール変数に持つ。初期化しないと、申込を送る別ファイルのテストの
+    件数が積み上がり、実行順しだいで無関係なテストの途中に上限到達（WARNING・運営アラート）が
+    起きる。import は Settings の生成より後にするため関数内で行う。
+    """
+    from app.services import operator_application_mail_limits
+
+    operator_application_mail_limits.reset_state_for_tests()
+    yield
+    operator_application_mail_limits.reset_state_for_tests()

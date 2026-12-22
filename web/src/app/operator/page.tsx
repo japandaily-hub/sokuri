@@ -50,13 +50,9 @@ import {
 } from "@/lib/katadzuke-api";
 import { formatJstDate, jstYearMonthKey } from "@/lib/datetime";
 import { caseItemsLabel, formatPurposeLabel } from "@/lib/case-labels";
-import { formatYenReading, topBidderLabel } from "@/lib/bid-input";
-
-/** 入札額の許容範囲・刻み（バックエンド le=100_000_000 と一致させる）。 */
-const BID_MIN = 1000;
-const BID_MAX = 100_000_000;
-const BID_STEP = 1000;
-const BID_RANGE_HINT = "入札額は1,000円〜1億円の範囲で1,000円単位で入力してください";
+import { BID_MAX, BID_MIN, BID_RANGE_HINT, BID_STEP, formatYenReading, topBidderLabel } from "@/lib/bid-input";
+import { resolveListViewState } from "@/lib/list-state";
+import { listCountText } from "@/lib/list-count";
 
 /* ============================================================
    表示ユーティリティ
@@ -448,6 +444,28 @@ function DensityToggle({
   );
 }
 
+/** 一覧を読み込めなかったときの表示。「0件」とは言わず、再読み込みを出す。 */
+function LoadFailed({ title, onRetry }: { title: string; onRetry: () => void }) {
+  return (
+    <div className="empty-state">
+      <h3>{title}</h3>
+      <p>通信の状態をご確認のうえ、もう一度お試しください。</p>
+      <button type="button" className="btn btn-ghost" onClick={onRetry}>
+        再読み込み
+      </button>
+    </div>
+  );
+}
+
+/** 一覧を読み込み中の表示。 */
+function TabLoading() {
+  return (
+    <div className="flex justify-center py-10" role="status" aria-label="読み込み中">
+      <Spinner className="h-6 w-6 text-brand-600" />
+    </div>
+  );
+}
+
 /* ============================================================
    ページ本体
    ============================================================ */
@@ -466,6 +484,10 @@ export default function OperatorDashboardPage() {
   const [cases, setCases] = useState<CaseMasked[] | null>(null);
   const [transactions, setTransactions] = useState<TransactionListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 取得の失敗は「0件」と区別する。追加読み込みの失敗は押したボタンのそばに出す。
+  const [casesFailed, setCasesFailed] = useState(false);
+  const [txnsFailed, setTxnsFailed] = useState(false);
+  const [moreError, setMoreError] = useState<{ kind: "cases" | "neg" | "done"; message: string } | null>(null);
   const [vendorStatus, setVendorStatus] = useState<string | null>(null);
   const [hasLicense, setHasLicense] = useState<boolean | null>(null);
   // 403 approval_required を受けたら、profile 取得の成否に関わらず案内を出す（r12 M-3）。
@@ -486,17 +508,19 @@ export default function OperatorDashboardPage() {
 
   // 入札確認モーダル
   const [modalLotId, setModalLotId] = useState<string | null>(null);
+  const [modalAmount, setModalAmount] = useState<number>(0);
+  const [bidBusy, setBidBusy] = useState(false);
+  const [bidError, setBidError] = useState<string | null>(null);
   // R3-05: 入札確認モーダルを Esc で閉じる（案件詳細の引き上げモーダルと挙動をそろえる）。
+  // 送信中は閉じない（閉じると失敗の表示先が無くなる）。
   useEffect(() => {
     if (!modalLotId) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setModalLotId(null);
+      if (e.key === "Escape" && !bidBusy) setModalLotId(null);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [modalLotId]);
-  const [modalAmount, setModalAmount] = useState<number>(0);
-  const [bidBusy, setBidBusy] = useState(false);
+  }, [modalLotId, bidBusy]);
 
   // トースト
   const [toast, setToast] = useState<string | null>(null);
@@ -547,6 +571,10 @@ export default function OperatorDashboardPage() {
 
   const reload = useCallback(async () => {
     if (!token) return;
+    setError(null);
+    setMoreError(null);
+    setCasesFailed(false);
+    setTxnsFailed(false);
     try {
       const res = await listOpenCases(token, { limit: LIST_DEFAULT_LIMIT, offset: 0 });
       setCases(res);
@@ -559,6 +587,7 @@ export default function OperatorDashboardPage() {
         setCases([]);
         setApprovalRequired(true);
       } else {
+        setCasesFailed(true);
         setError(toDisplayMessage(e, "案件の取得に失敗しました"));
       }
     }
@@ -567,6 +596,7 @@ export default function OperatorDashboardPage() {
       setTransactions(res);
       setHasMoreTxns(res.length === LIST_DEFAULT_LIMIT);
     } catch (e) {
+      setTxnsFailed(true);
       setError((prev) => prev ?? toDisplayMessage(e, "取引の取得に失敗しました"));
     }
   }, [token]);
@@ -578,12 +608,13 @@ export default function OperatorDashboardPage() {
   async function loadMoreCases() {
     if (!token || loadingMoreCases) return;
     setLoadingMoreCases(true);
+    setMoreError(null);
     try {
       const res = await listOpenCases(token, { limit: LIST_DEFAULT_LIMIT, offset: cases?.length ?? 0 });
       setCases((prev) => dedupeById([...(prev ?? []), ...res]));
       setHasMoreCases(res.length === LIST_DEFAULT_LIMIT);
     } catch (e) {
-      setError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
+      setMoreError({ kind: "cases", message: toDisplayMessage(e, "追加の読み込みに失敗しました") });
     } finally {
       setLoadingMoreCases(false);
     }
@@ -603,6 +634,7 @@ export default function OperatorDashboardPage() {
     const setBusy = kind === "neg" ? setLoadingMoreNegTxns : setLoadingMoreDoneTxns;
     const matches = TXN_KIND_MATCH[kind];
     setBusy(true);
+    setMoreError(null);
     try {
       let offset = transactions?.length ?? 0;
       let gotMatch = false;
@@ -618,7 +650,7 @@ export default function OperatorDashboardPage() {
       }
       setHasMoreTxns(more);
     } catch (e) {
-      setError(toDisplayMessage(e, "追加の読み込みに失敗しました"));
+      setMoreError({ kind, message: toDisplayMessage(e, "追加の読み込みに失敗しました") });
     } finally {
       setBusy(false);
     }
@@ -753,6 +785,7 @@ export default function OperatorDashboardPage() {
       showToast("入札金額を入力してください（1,000円以上）");
       return;
     }
+    setBidError(null);
     setModalLotId(lotId);
     setModalAmount(value);
   }
@@ -760,15 +793,17 @@ export default function OperatorDashboardPage() {
   async function confirmBid() {
     const lotId = modalLotId;
     const val = modalAmount;
-    setModalLotId(null);
-    if (!lotId || !val || !token) return;
+    if (!lotId || !val || !token || bidBusy) return;
     setBidBusy(true);
+    setBidError(null);
     try {
       await createBid(lotId, { amount: val }, token);
+      setModalLotId(null);
       await reload();
       showToast(`¥${yen(val)} で入札しました`);
     } catch (e) {
-      showToast(toDisplayMessage(e, "入札に失敗しました"));
+      // モーダルは閉じず、中にエラーを出す（成功と同じトーストだと失敗に気づけない）。
+      setBidError(toDisplayMessage(e, "入札に失敗しました"));
       // 409（他社落札・依頼者の出品取り下げ等）の場合、一覧に古い案件状態が残ったままだと
       // 同じ入力での再送信を誘発する。案件・取引一覧を再取得し、状態（成約済み/取り下げ済み/
       // 自分の入札有無）を最新化してカードの表示を更新する。
@@ -780,11 +815,17 @@ export default function OperatorDashboardPage() {
     }
   }
 
-  const TABS: { key: TabKey; icon: IcName; label: string; badge: number; gray?: boolean }[] = [
-    { key: "lots", icon: "menu", label: "案件一覧", badge: lots.length },
-    { key: "bids", icon: "trend", label: "入札中", badge: biddingLots.length },
-    { key: "neg", icon: "chat", label: "交渉中", badge: negotiatingTxns.length },
-    { key: "done", icon: "check", label: "成約済み", badge: doneTxns.length, gray: true },
+  // 一度でも取れた一覧は、再取得に失敗しても表示し続ける（失敗は上部の文言で知らせる）。
+  const casesState = resolveListViewState({ failed: casesFailed && cases === null, items: cases });
+  const txnsState = resolveListViewState({ failed: txnsFailed && transactions === null, items: transactions });
+  const txnsReady = txnsState === "empty" || txnsState === "list";
+  const retry = () => void reload();
+
+  const TABS: { key: TabKey; icon: IcName; label: string; badge: string; gray?: boolean }[] = [
+    { key: "lots", icon: "menu", label: "案件一覧", badge: listCountText(casesState, lots.length) },
+    { key: "bids", icon: "trend", label: "入札中", badge: listCountText(casesState, biddingLots.length) },
+    { key: "neg", icon: "chat", label: "交渉中", badge: listCountText(txnsState, negotiatingTxns.length) },
+    { key: "done", icon: "check", label: "成約済み", badge: listCountText(txnsState, doneTxns.length), gray: true },
   ];
 
     const isLoading = loading || (!cases && !error);
@@ -817,14 +858,14 @@ export default function OperatorDashboardPage() {
             <div className="sum-card highlight">
               <div className="sum-label">入札中の案件</div>
               <div className="sum-val">
-                {biddingLots.length}
+                {listCountText(casesState, biddingLots.length)}
                 <span>件</span>
               </div>
             </div>
             <div className="sum-card">
               <div className="sum-label">交渉中</div>
               <div className="sum-val">
-                {negotiatingTxns.length}
+                {listCountText(txnsState, negotiatingTxns.length)}
                 <span>件</span>
               </div>
               <div className="sum-sub">訪問日調整中・訪問予定</div>
@@ -836,17 +877,19 @@ export default function OperatorDashboardPage() {
                   集計基準（成約日基準・キャンセル除く）を見出しに明記する。 */}
               <div className="sum-label">今月の成約</div>
               <div className="sum-val">
-                {thisMonthActive.length}
+                {listCountText(txnsState, thisMonthActive.length)}
                 <span>件</span>
               </div>
               <div className="sum-sub">
-                成約日基準・キャンセル除く・うち完了{thisMonthDoneCount}件・成約額は完了後に確定（現時点 ¥{yen(thisMonthAmount)}）
+                {txnsReady
+                  ? `成約日基準・キャンセル除く・うち完了${thisMonthDoneCount}件・成約額は完了後に確定（現時点 ¥${yen(thisMonthAmount)}）`
+                  : "成約日基準・キャンセル除く"}
               </div>
             </div>
             <div className="sum-card">
               <div className="sum-label">案件一覧</div>
               <div className="sum-val">
-                {lots.length}
+                {listCountText(casesState, lots.length)}
                 <span>件</span>
               </div>
               <div className="sum-sub">公開中（入札済みを含む）</div>
@@ -874,11 +917,15 @@ export default function OperatorDashboardPage() {
           {/* ---------- 案件一覧タブ ---------- */}
           <div className={`tab-content${activeTab === "lots" ? " active" : ""}`}>
             <div className="filter-row">
-              <span className="filter-count">{lots.length}件</span>
+              <span className="filter-count">{listCountText(casesState, lots.length)}件</span>
               <DensityToggle density={density} onChange={updateDensity} />
             </div>
 
-            {awaitingApproval ? null : lots.length === 0 ? (
+            {awaitingApproval ? null : casesState === "failed" ? (
+              <LoadFailed title="案件を読み込めませんでした" onRetry={retry} />
+            ) : casesState === "loading" ? (
+              <TabLoading />
+            ) : lots.length === 0 ? (
               <div className="empty-state">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 7h16M4 12h16M4 17h10" />
@@ -914,11 +961,16 @@ export default function OperatorDashboardPage() {
                 </button>
               </div>
             ) : null}
+            {moreError?.kind === "cases" ? <div className="op-alert error" role="alert">{moreError.message}</div> : null}
           </div>
 
           {/* ---------- 入札中タブ ---------- */}
           <div className={`tab-content${activeTab === "bids" ? " active" : ""}`}>
-            {sortedBiddingLots.length ? (
+            {casesState === "failed" ? (
+              <LoadFailed title="入札中の案件を読み込めませんでした" onRetry={retry} />
+            ) : casesState === "loading" ? (
+              <TabLoading />
+            ) : sortedBiddingLots.length ? (
               <>
                 <div className="filter-row">
                   <span className="filter-count">{sortedBiddingLots.length}件</span>
@@ -959,7 +1011,11 @@ export default function OperatorDashboardPage() {
 
           {/* ---------- 交渉中タブ ---------- */}
           <div className={`tab-content${activeTab === "neg" ? " active" : ""}`}>
-            {sortedNegotiatingTxns.length === 0 ? (
+            {txnsState === "failed" ? (
+              <LoadFailed title="交渉中の取引を読み込めませんでした" onRetry={retry} />
+            ) : !txnsReady ? (
+              <TabLoading />
+            ) : sortedNegotiatingTxns.length === 0 ? (
               <div className="empty-state">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 7h16M4 12h16M4 17h10" />
@@ -1008,11 +1064,16 @@ export default function OperatorDashboardPage() {
                 </button>
               </div>
             ) : null}
+            {moreError?.kind === "neg" ? <div className="op-alert error" role="alert">{moreError.message}</div> : null}
           </div>
 
           {/* ---------- 成約済みタブ ---------- */}
           <div className={`tab-content${activeTab === "done" ? " active" : ""}`}>
-            {doneTxns.length === 0 ? (
+            {txnsState === "failed" ? (
+              <LoadFailed title="成約済みの取引を読み込めませんでした" onRetry={retry} />
+            ) : !txnsReady ? (
+              <TabLoading />
+            ) : doneTxns.length === 0 ? (
               <div className="empty-state">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 7h16M4 12h16M4 17h10" />
@@ -1054,6 +1115,7 @@ export default function OperatorDashboardPage() {
                 </button>
               </div>
             ) : null}
+            {moreError?.kind === "done" ? <div className="op-alert error" role="alert">{moreError.message}</div> : null}
           </div>
         </div>
       )}
@@ -1071,7 +1133,7 @@ export default function OperatorDashboardPage() {
       <div
         className={`modal-overlay${modalLotId ? " show" : ""}`}
         onClick={(e) => {
-          if (e.target === e.currentTarget) setModalLotId(null);
+          if (e.target === e.currentTarget && !bidBusy) setModalLotId(null);
         }}
       >
         <div className="modal-card" role="dialog" aria-modal="true" aria-label="入札の確認">
@@ -1085,8 +1147,9 @@ export default function OperatorDashboardPage() {
               （{formatYenReading(modalAmount)}）
             </p>
           ) : null}
+          {bidError ? <div className="op-alert error" role="alert">{bidError}</div> : null}
           <div className="modal-actions">
-            <button type="button" className="btn-modal-cancel" onClick={() => setModalLotId(null)}>
+            <button type="button" className="btn-modal-cancel" onClick={() => setModalLotId(null)} disabled={bidBusy}>
               キャンセル
             </button>
             <button type="button" className="btn-modal-confirm" disabled={bidBusy} onClick={confirmBid}>

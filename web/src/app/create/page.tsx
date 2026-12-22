@@ -11,14 +11,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { getSession, signOut, useSession } from "next-auth/react";
 import Link from "next/link";
 import { Ic, type IcName } from "@/components/kdz/Icons";
 import { KdzLogo } from "@/components/kdz/Logo";
 import { useToken } from "@/components/kdz/Ui";
-import { createCase, uploadCasePhoto, toDisplayMessage, createTimeoutSignal, KdzApiError, KdzNetworkError } from "@/lib/katadzuke-api";
+import { createCase, uploadCasePhoto, toDisplayMessage, createTimeoutSignal, KdzApiError, KdzNetworkError, MAX_PHOTO_UPLOAD_BYTES } from "@/lib/katadzuke-api";
 import { CASE_PURPOSES } from "@/lib/case-labels";
-import { userScopedStorageKey } from "@/lib/user-local-state";
+import { clearAllUserLocalState, userScopedStorageKey } from "@/lib/user-local-state";
+import { resolveCreateAuthAction } from "@/lib/create-session";
+import { describeSkippedPhotos, downscaleImage, photoRejectReason, photoSourceKey, planPhotoAdds } from "@/lib/photo-add";
+import { maskEmail } from "@/lib/mask-email";
 import {
   CREATE_DRAFT_STORAGE_KEY,
   isDefaultDraft,
@@ -66,45 +69,7 @@ const DRAFT_DEFAULTS: CreateDraft = {
   hasElevator: false,
 };
 
-type DraftPhoto = { id: string; file: File; previewUrl: string; uploadedKey?: string };
-
-/* ---- 端末側の縮小（アップロード前） ----
-   上限を 150 枚に引き上げたため、スマホの原寸写真（3〜10MB）をそのまま送ると
-   通信時間とサーバー側ディスクが持たない。長辺 2000px・JPEG 品質 0.85 に縮小して
-   から扱う（縮小に失敗した場合は元ファイルをそのまま使う）。 */
-const DOWNSCALE_MAX_EDGE = 2000;
-const DOWNSCALE_SKIP_BYTES = 1_200_000;
-
-async function downscaleImage(file: File): Promise<File> {
-  if (typeof createImageBitmap !== "function") return file;
-  try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const longEdge = Math.max(bitmap.width, bitmap.height);
-    if (longEdge <= DOWNSCALE_MAX_EDGE && file.size <= DOWNSCALE_SKIP_BYTES) {
-      bitmap.close();
-      return file;
-    }
-    const scale = Math.min(1, DOWNSCALE_MAX_EDGE / longEdge);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.85),
-    );
-    if (!blob || blob.size >= file.size) return file;
-    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
-    return new File([blob], name, { type: "image/jpeg", lastModified: file.lastModified });
-  } catch {
-    return file;
-  }
-}
+type DraftPhoto = { id: string; file: File; sourceKey: string; previewUrl: string; uploadedKey?: string };
 
 type DraftItem = { id: string; name: string; photos: DraftPhoto[] };
 type Step1Mode = { kind: "list" } | { kind: "shoot"; itemId: string };
@@ -117,11 +82,6 @@ function makeId(): string {
 export default function CreateCasePage() {
   const router = useRouter();
   const { token, loading } = useToken();
-
-  // 導線: 未ログインで撮影を始めさせない（送信時に初めてログインを求めると撮影が無駄になる）。
-  useEffect(() => {
-    if (!loading && !token) router.replace("/login?callbackUrl=%2Fcreate");
-  }, [loading, token, router]);
 
   const [step, setStep] = useState(0);
 
@@ -148,25 +108,41 @@ export default function CreateCasePage() {
   // 復元は初回表示後に1度だけ行い（SSR との不一致を避ける）、復元が済むまでは保存しない
   // （既定値で下書きを上書きしないため）。storage が使えない環境（プライベートモード等）では黙って無効。
   // キーには利用者のハッシュを含める（共用端末で別の人の下書きを出さない。ログアウト時に消す。security L-5・L-6）。
-  const { data: sessionData, status: sessionStatus } = useSession();
+  const { data: sessionData, status: sessionStatus, update: updateSession } = useSession();
   const draftIdentifier = sessionData?.user?.email ?? null;
-  const [draftKey, setDraftKey] = useState<string | null>(null);
+  // キーは、それを作った利用者と組で持つ（キーの計算は非同期で、切り替わりの途中は別の人のキーが残る）。
+  const [draftSlot, setDraftSlot] = useState<{ email: string | null; key: string } | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
+  // 復元は最初の1回だけ。再ログインで画面の入力を保存済みの下書きに巻き戻さない。
+  const draftRestoredOnceRef = useRef(false);
+  // この画面の入力の持ち主（最初にログインを確認できたアカウント）。別のアカウントに切り替わっている間は、
+  // 前の人の写真・住所を見せず、出品もさせない（共用端末）。描画のたびに判定し、一瞬も表示しない。
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+  const accountChanged = ownerEmail !== null && draftIdentifier !== null && ownerEmail !== draftIdentifier;
+  // 下書きを読み書きしてよいのは、入力の持ち主本人のキーだけ（別の人の下書きに住居情報を残さない）。
+  const draftKey =
+    draftSlot !== null && ownerEmail !== null && draftIdentifier === ownerEmail && draftSlot.email === ownerEmail
+      ? draftSlot.key
+      : null;
   useEffect(() => {
     if (sessionStatus === "loading") return;
     let cancelled = false;
     userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, draftIdentifier)
       .then((key) => {
         if (cancelled) return;
-        setDraftKey(key);
-        setDraftReady(false);
+        setDraftSlot(key === null ? null : { email: draftIdentifier, key });
+        if (draftRestoredOnceRef.current || key === null) {
+          setDraftReady(true);
+          return;
+        }
+        draftRestoredOnceRef.current = true;
         restoreDraft(key);
       })
       .catch((hashError) => {
         if (cancelled) return;
         console.warn("[create] 下書きのキーを作れませんでした", hashError);
-        setDraftKey(null);
+        setDraftSlot(null);
         setDraftReady(true);
       });
     return () => {
@@ -174,11 +150,7 @@ export default function CreateCasePage() {
     };
     // restoreDraft は set* だけを使う（依存に含めると毎回再実行される）。
   }, [sessionStatus, draftIdentifier]);
-  function restoreDraft(key: string | null) {
-    if (key === null) {
-      setDraftReady(true);
-      return;
-    }
+  function restoreDraft(key: string) {
     try {
       const restored = parseCreateDraft(window.sessionStorage.getItem(key), DRAFT_CHOICES);
       if (restored && !isDefaultDraft(restored, DRAFT_DEFAULTS)) {
@@ -228,6 +200,11 @@ export default function CreateCasePage() {
   /** 直前に送信した案件内容の JSON 文字列（idempotencyKeyRef を再発行すべきかの判定に使用）。 */
   const lastSubmitSignatureRef = useRef<string | null>(null);
 
+  /** 写真の準備（縮小）の進み具合。準備中は移動・追加の操作を止める。 */
+  const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
+  const preparingRef = useRef(false);
+  const isPreparing = preparing !== null;
+
   // ---- H3対策: 撮影済みの写真がある状態での離脱を防ぐ ----
   /** 離脱確認モーダル（ブラウザバック検知時）の開閉。 */
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -265,13 +242,13 @@ export default function CreateCasePage() {
   // ここでは preventDefault + returnValue セットのみ行う（カスタム文言は表示できない）。
   useEffect(() => {
     function handleBeforeUnload(e: BeforeUnloadEvent) {
-      if (totalPhotoCount === 0) return;
+      if (totalPhotoCount === 0 && !isPreparing) return;
       e.preventDefault();
       e.returnValue = "";
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [totalPhotoCount]);
+  }, [totalPhotoCount, isPreparing]);
 
   // H3対策 2/2: ブラウザバックに確認モーダルを挟む。
   // 履歴に番兵エントリを1つ積み、popstate（=バック操作）を検知したら即座に
@@ -286,7 +263,7 @@ export default function CreateCasePage() {
     }
     function handlePopState() {
       if (allowLeaveRef.current) return;
-      if (currentPhotoCount() === 0) return;
+      if (currentPhotoCount() === 0 && !preparingRef.current) return;
       window.history.pushState({ kdzCreateGuard: true }, "", window.location.href);
       setLeaveConfirmOpen(true);
     }
@@ -295,11 +272,11 @@ export default function CreateCasePage() {
   }, []);
 
   useEffect(() => {
-    if (totalPhotoCount > 0 && !guardArmedRef.current) {
+    if ((totalPhotoCount > 0 || isPreparing) && !guardArmedRef.current) {
       guardArmedRef.current = true;
       window.history.pushState({ kdzCreateGuard: true }, "", window.location.href);
     }
-  }, [totalPhotoCount]);
+  }, [totalPhotoCount, isPreparing]);
 
   // アプリ内リンク（ロゴ・フッター等）での離脱は beforeunload/popstate では捕捉できず、
   // 撮影済みの写真と入力が黙って消えるため、リンククリックを捕捉して同じ確認モーダルを挟む。
@@ -309,7 +286,7 @@ export default function CreateCasePage() {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const currentPhotoCount =
         itemsRef.current.reduce((sum, it) => sum + it.photos.length, 0) + loosePhotosRef.current.length;
-      if (currentPhotoCount === 0) return;
+      if (currentPhotoCount === 0 && !preparingRef.current) return;
       const anchor = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor || (anchor.target && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
       const url = new URL(anchor.href, window.location.href);
@@ -391,33 +368,6 @@ export default function CreateCasePage() {
     setMode({ kind: "list" });
   }
 
-  function addFilesToItem(itemId: string, files: File[]) {
-    if (files.length === 0) return;
-    let dropped = false;
-    setItems((prev) => {
-      const caseTotal = prev.reduce((s, it) => s + it.photos.length, 0) + loosePhotosRef.current.length;
-      const caseRemaining = Math.max(0, CASE_PHOTO_LIMIT - caseTotal);
-      return prev.map((it) => {
-        if (it.id !== itemId) return it;
-        const existingKeys = new Set(it.photos.map((p) => `${p.file.name}:${p.file.size}`));
-        const dedupedFiles = files.filter((f) => !existingKeys.has(`${f.name}:${f.size}`));
-        const itemRemaining = Math.max(0, ITEM_PHOTO_LIMIT - it.photos.length);
-        const allowed = dedupedFiles.slice(0, Math.min(itemRemaining, caseRemaining));
-        if (allowed.length < dedupedFiles.length) dropped = true;
-        if (allowed.length === 0) return it;
-        const newPhotos: DraftPhoto[] = allowed.map((f) => ({
-          id: makeId(),
-          file: f,
-          previewUrl: URL.createObjectURL(f),
-        }));
-        return { ...it, photos: [...it.photos, ...newPhotos] };
-      });
-    });
-    if (dropped) {
-      setError(`上限（品物${ITEM_PHOTO_LIMIT}枚・案件合計${CASE_PHOTO_LIMIT}枚）のため、一部の写真は追加されませんでした。`);
-    }
-  }
-
   function removePhotoFromItem(itemId: string, photoId: string) {
     setItems((prev) =>
       prev.map((it) => {
@@ -429,43 +379,69 @@ export default function CreateCasePage() {
     );
   }
 
-  async function handleItemFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  /**
+   * 写真を追加する。残り枚数で先に切ってから 1 枚ずつ縮小し、できた順に画面へ足す。
+   * @param itemId 品物のアルバム。null はまとめ撮影
+   */
+  async function addPhotos(itemId: string | null, selected: File[]) {
+    if (selected.length === 0 || preparingRef.current) return;
+    const current =
+      itemId === null ? loosePhotos : (items.find((it) => it.id === itemId)?.photos ?? []);
+    const caseRemaining = CASE_PHOTO_LIMIT - totalPhotoCount;
+    const { accepted, overLimit } = planPhotoAdds(
+      selected,
+      new Set(current.map((p) => p.sourceKey)),
+      itemId === null ? caseRemaining : Math.min(ITEM_PHOTO_LIMIT - current.length, caseRemaining),
+    );
+    const rejected: { name: string; reason: string }[] = [];
+    preparingRef.current = true;
+    setError(null);
+    setPreparing({ done: 0, total: accepted.length });
+    try {
+      for (let i = 0; i < accepted.length; i++) {
+        const prepared = await downscaleImage(accepted[i]);
+        const reason = photoRejectReason(prepared, MAX_PHOTO_UPLOAD_BYTES);
+        if (reason) {
+          rejected.push({ name: accepted[i].name, reason });
+        } else {
+          const photo: DraftPhoto = {
+            id: makeId(),
+            file: prepared,
+            sourceKey: photoSourceKey(accepted[i]),
+            previewUrl: URL.createObjectURL(prepared),
+          };
+          if (itemId === null) setLoosePhotos((prev) => [...prev, photo]);
+          else
+            setItems((prev) =>
+              prev.map((it) => (it.id === itemId ? { ...it, photos: [...it.photos, photo] } : it)),
+            );
+        }
+        setPreparing({ done: i + 1, total: accepted.length });
+      }
+    } finally {
+      preparingRef.current = false;
+      setPreparing(null);
+    }
+    setError(
+      describeSkippedPhotos(
+        rejected,
+        overLimit,
+        itemId === null ? `案件合計${CASE_PHOTO_LIMIT}枚` : `品物${ITEM_PHOTO_LIMIT}枚・案件合計${CASE_PHOTO_LIMIT}枚`,
+      ),
+    );
+  }
+
+  function handleItemFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     if (itemInputRef.current) itemInputRef.current.value = "";
     if (mode.kind !== "shoot") return;
-    const targetItemId = mode.itemId;
-    const prepared = await Promise.all(selected.map(downscaleImage));
-    addFilesToItem(targetItemId, prepared);
+    void addPhotos(mode.itemId, selected);
   }
 
-  function addLooseFiles(files: File[]) {
-    if (files.length === 0) return;
-    const itemsTotal = itemsRef.current.reduce((s, it) => s + it.photos.length, 0);
-    let dropped = false;
-    setLoosePhotos((prev) => {
-      const caseRemaining = Math.max(0, CASE_PHOTO_LIMIT - itemsTotal - prev.length);
-      const existingKeys = new Set(prev.map((p) => `${p.file.name}:${p.file.size}`));
-      const dedupedFiles = files.filter((f) => !existingKeys.has(`${f.name}:${f.size}`));
-      const allowed = dedupedFiles.slice(0, caseRemaining);
-      if (allowed.length < dedupedFiles.length) dropped = true;
-      if (allowed.length === 0) return prev;
-      const newPhotos: DraftPhoto[] = allowed.map((f) => ({
-        id: makeId(),
-        file: f,
-        previewUrl: URL.createObjectURL(f),
-      }));
-      return [...prev, ...newPhotos];
-    });
-    if (dropped) {
-      setError(`上限（案件合計${CASE_PHOTO_LIMIT}枚）のため、一部の写真は追加されませんでした。`);
-    }
-  }
-
-  async function handleLooseFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleLooseFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     if (looseInputRef.current) looseInputRef.current.value = "";
-    const prepared = await Promise.all(selected.map(downscaleImage));
-    addLooseFiles(prepared);
+    void addPhotos(null, selected);
   }
 
   function removeLoosePhoto(photoId: string) {
@@ -487,16 +463,136 @@ export default function CreateCasePage() {
   }
 
   function canNext(): boolean {
-    if (step === 0) return totalPhotoCount > 0;
+    if (step === 0) return totalPhotoCount > 0 && !isPreparing;
     if (step === 2) return city.trim().length > 0;
     return true;
   }
 
-  async function submit() {
-    if (!token) {
-      setError("ログインが必要です。");
-      return;
+  // ---- ログインが切れても写真を失わない ----
+  // 写真はメモリにしか無いため、入力がある間は画面を移さず、別のタブでのログインを案内する。
+  const [sessionResolved, setSessionResolved] = useState(false);
+  useEffect(() => {
+    if (!loading) setSessionResolved(true);
+  }, [loading]);
+  /** backend に拒否されたトークン。ログインし直して値が変わるまで送信させない。 */
+  const [rejectedToken, setRejectedToken] = useState<string | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const hasWork =
+    totalPhotoCount > 0 ||
+    items.length > 0 ||
+    isPreparing ||
+    submitting ||
+    step > 0 ||
+    addressDetail !== "" ||
+    !isDefaultDraft(
+      { purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator },
+      DRAFT_DEFAULTS,
+    );
+  const authAction = resolveCreateAuthAction({
+    resolved: sessionResolved,
+    token,
+    accountType: sessionData?.accountType,
+    rejectedToken,
+    hasWork,
+  });
+  // 一度案内を出した後は、写真を全部消してもそのまま留める（急に画面が移らないように）。
+  const [keepOnPage, setKeepOnPage] = useState(false);
+  const needsRelogin = authAction === "relogin" || (authAction === "redirect" && keepOnPage);
+  // 案内はページの上部にある。下の送信ボタンを見ていても気付けるようにする。
+  // 持ち主か確かめられるまで、入力部分を画面から外す（入力自体は state に残る）。
+  const contentHidden = needsRelogin || accountChanged;
+  const contentHiddenRef = useRef(contentHidden);
+  useEffect(() => {
+    contentHiddenRef.current = contentHidden;
+    if (contentHidden) window.scrollTo({ top: 0 });
+  }, [contentHidden]);
+  useEffect(() => {
+    if (authAction === "relogin") setKeepOnPage(true);
+    if (authAction === "ok") {
+      setKeepOnPage(false);
+      setSessionChecked(false);
     }
+  }, [authAction]);
+  // 導線: 未ログインで撮影を始めさせない（送信時に初めてログインを求めると撮影が無駄になる）。
+  useEffect(() => {
+    if (authAction === "redirect" && !keepOnPage) router.replace("/login?callbackUrl=%2Fcreate");
+  }, [authAction, keepOnPage, router]);
+
+  // 別タブでログインし直して戻ったときに取り直す（通信失敗で null になった後は自動では再取得されない）。
+  const updateSessionRef = useRef(updateSession);
+  useEffect(() => {
+    updateSessionRef.current = updateSession;
+  }, [updateSession]);
+  useEffect(() => {
+    if (!needsRelogin) return;
+    function recheck() {
+      if (document.visibilityState === "visible") void updateSessionRef.current();
+    }
+    window.addEventListener("focus", recheck);
+    window.addEventListener("online", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("online", recheck);
+    };
+  }, [needsRelogin]);
+
+  useEffect(() => {
+    if (authAction === "ok" && draftIdentifier) setOwnerEmail((current) => current ?? draftIdentifier);
+  }, [authAction, draftIdentifier]);
+  // ログインし直したら古い案内を消す。
+  useEffect(() => {
+    if (rejectedToken !== null && token && token !== rejectedToken) {
+      setRejectedToken(null);
+      setError(null);
+    }
+  }, [token, rejectedToken]);
+
+  /** いまのアカウントからログアウトし、元のアカウントでのログインを案内する。 */
+  async function switchBackToOwner() {
+    clearAllUserLocalState();
+    await signOut({ redirect: false });
+  }
+  /** 前のアカウントの入力を捨てて離れる（写真・入力はこの画面のメモリにしか無い）。 */
+  async function discardPreviousInput() {
+    allowLeaveRef.current = true;
+    try {
+      const previousKey = await userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, ownerEmail);
+      if (previousKey !== null) window.sessionStorage.removeItem(previousKey);
+    } catch (storageError) {
+      console.warn("[create] 前のアカウントの下書きを消せませんでした", storageError);
+    }
+    router.push("/mypage");
+  }
+
+  /**
+   * backend が 401 を返したときの後始末。失効したセッションを画面を移さずに終了する
+   * （残すと、別タブの /login がログイン済み扱いで通り抜けてしまう）。
+   * 別の操作でトークンが更新済みなら終了せず、そのまま再送信させる。
+   */
+  async function endRejectedSession(usedToken: string) {
+    try {
+      const fresh = await getSession({ broadcast: false });
+      if (fresh?.accessToken && fresh.accessToken !== usedToken) {
+        await updateSession();
+        return;
+      }
+      clearAllUserLocalState();
+      await signOut({ redirect: false });
+    } catch (sessionError) {
+      console.warn("[create] 失効したセッションを終了できませんでした", sessionError);
+    }
+  }
+
+  /** 送信の途中でログインが切れた・切り替わったら止める（始めた時のトークンで送り続けない）。 */
+  function stopIfHidden(): boolean {
+    if (!contentHiddenRef.current) return false;
+    setSubmitting(false);
+    setProgress("");
+    return true;
+  }
+
+  async function submit() {
+    if (!token || contentHidden) return;
     setSubmitting(true);
     setError(null);
     setAccountSuspended(false);
@@ -513,6 +609,7 @@ export default function CreateCasePage() {
           const photo = item.photos[j];
           setProgress(`品物 ${i + 1}/${items.length} の写真をアップロード中… (${j + 1}/${item.photos.length})`);
           let key = photo.uploadedKey;
+          if (stopIfHidden()) return;
           if (!key) {
             // r10 M9: 401/403 で signOut・画面遷移されると撮影済み写真・入力内容が失われるため、
             // ここでは自動後始末を止め、下の catch で画面内メッセージのみ表示する。
@@ -536,6 +633,7 @@ export default function CreateCasePage() {
         const photo = loosePhotos[i];
         setProgress(`まとめ撮影の写真をアップロード中… (${i + 1}/${loosePhotos.length})`);
         let key = photo.uploadedKey;
+        if (stopIfHidden()) return;
         if (!key) {
           const presign = await uploadCasePhoto(photo.file, token, { skipAuthRedirect: true });
           key = presign.storage_key;
@@ -544,6 +642,7 @@ export default function CreateCasePage() {
         loosePayloads.push({ storage_key: key, sort_order: i });
       }
 
+      if (stopIfHidden()) return;
       submitPhase = "submit";
       setProgress("送信しています…");
       const casePayload = {
@@ -576,6 +675,8 @@ export default function CreateCasePage() {
         createTimeoutSignal(60_000),
         { skipAuthRedirect: true },
       );
+      // 送信中にログインが切り替わっていたら移動しない（冪等キーは残し、戻って送り直しても重複させない）。
+      if (stopIfHidden()) return;
       // 送信成功後は次回の送信（別案件の新規作成）に備えてキーを破棄する。
       idempotencyKeyRef.current = null;
       lastSubmitSignatureRef.current = null;
@@ -600,14 +701,23 @@ export default function CreateCasePage() {
         err instanceof KdzApiError && err.status === 403 && err.code === "account_suspended";
       const isSessionExpired =
         !isSuspended && err instanceof KdzApiError && (err.status === 401 || err.status === 403);
+      // 混雑・送信の時間切れは写真の形式の問題ではないため、サーバーの案内をそのまま出す。
+      const isUploadBusy = err instanceof KdzApiError && [408, 429, 503].includes(err.status);
       setAccountSuspended(isSuspended);
+      // 401 だけを「ログインし直しが必要」にする（403 は送り直せる状態のままにする）。
+      if (err instanceof KdzApiError && err.status === 401) {
+        setRejectedToken(token);
+        await endRejectedSession(token);
+      }
       setError(
         isSuspended
           ? null
           : isTimeout
             ? "送信に時間がかかっています。しばらくしてからマイページをご確認ください。同じ内容で再送信しても重複登録されません"
             : isSessionExpired
-              ? "セッションの有効期限が切れました。再度ログインしてください（写真と入力内容はこの画面に残ります。別のタブでログインし直してから、もう一度送信してください）"
+              ? "ログインの有効期限が切れたため、送信できませんでした。出品はまだ完了していません。"
+              : submitPhase === "upload" && isUploadBusy
+                ? `${err.message} 入力内容と選んだ写真はこの画面に残っています。出品はまだ完了していません。`
               : submitPhase === "upload"
                 ? "写真の送信に失敗しました。入力内容と選んだ写真はこの画面に残っています。通信状況をご確認のうえ、もう一度お試しください。繰り返し失敗する場合は、写真が JPEG・PNG・WebP 形式か、1枚のサイズが大きすぎないかをご確認ください。出品はまだ完了していません。"
                 : toDisplayMessage(err, "送信に失敗しました。通信状況をご確認のうえ、もう一度お試しください。"),
@@ -617,7 +727,7 @@ export default function CreateCasePage() {
     }
   }
 
-  if (loading) {
+  if (!sessionResolved) {
     return (
       <div className="create-page flow-bg">
         <div className="form-loading">
@@ -654,7 +764,7 @@ export default function CreateCasePage() {
 
       <main id="main">
         <div className="flow-wrap">
-          {accountSuspended ? (
+          {accountSuspended && !contentHidden ? (
             <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
               <svg viewBox="0 0 24 24" style={{ width: 16, height: 16, fill: "none", stroke: "var(--danger)", strokeWidth: 2, strokeLinecap: "round", flexShrink: 0 }}>
                 <circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" />
@@ -664,6 +774,70 @@ export default function CreateCasePage() {
                 <Link href="/contact" style={{ marginLeft: 4, textDecoration: "underline" }}>
                   お問い合わせはこちら
                 </Link>
+              </span>
+            </div>
+          ) : null}
+          {needsRelogin ? (
+            <div id="create-relogin" className="hint-banner relogin-banner" role="alert">
+              <Ic name="lock" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>
+                    {token && sessionData?.accountType !== "user"
+                      ? "業者アカウントに切り替わっています。"
+                      : "ログインが切れました。"}
+                  </strong>
+                  入力内容と写真{totalPhotoCount}枚はこの画面に残っていて、ログインし直すと元どおり表示されます。このタブは閉じたり再読み込みしたりしないでください。
+                </p>
+                <ol>
+                  <li>「新しいタブでログインする」を押す（業者アカウントの表示が出たら、サインアウトする）</li>
+                  <li>ログインできたら、このタブに戻る</li>
+                  <li>このまま出品を続ける</li>
+                </ol>
+                <div className="relogin-actions">
+                  <a href="/login" target="_blank" rel="noopener" className="btn btn-primary">
+                    新しいタブでログインする
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      void updateSession().then(() => setSessionChecked(true));
+                    }}
+                  >
+                    ログインできたか確認する
+                  </button>
+                </div>
+                {sessionChecked ? (
+                  <p role="status">まだログインを確認できません。新しいタブでログインを済ませてから、もう一度押してください。</p>
+                ) : null}
+              </div>
+            </div>
+          ) : accountChanged ? (
+            <div id="create-account-changed" className="hint-banner relogin-banner" role="alert">
+              <Ic name="lock" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>最初とは別のアカウント（{maskEmail(draftIdentifier ?? "")}）でログインしています。</strong>
+                  この画面には、最初のアカウントで入れた写真と住所が残っているため、表示していません。続けるときは、最初のアカウントでログインし直してください。
+                </p>
+                <div className="relogin-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void switchBackToOwner()}>
+                    最初のアカウントでログインし直す
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => void discardPreviousInput()}>
+                    写真と入力を破棄する
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {contentHidden ? null : (<>
+          {preparing ? (
+            <div className="hint-banner" role="status">
+              <span className="spinning" aria-hidden="true">↻</span>
+              <span>
+                写真を準備しています（{preparing.done}/{preparing.total}枚）。終わるまでこの画面のままお待ちください。
               </span>
             </div>
           ) : null}
@@ -739,8 +913,8 @@ export default function CreateCasePage() {
                             <p className="item-card-count">{it.photos.length} 枚</p>
                           </div>
                           <div className="item-card-actions">
-                            <button type="button" onClick={() => editItem(it.id)}>編集</button>
-                            <button type="button" onClick={() => deleteItem(it.id)}>削除</button>
+                            <button type="button" onClick={() => editItem(it.id)} disabled={isPreparing}>編集</button>
+                            <button type="button" onClick={() => deleteItem(it.id)} disabled={isPreparing}>削除</button>
                           </div>
                         </div>
                       ))}
@@ -752,7 +926,7 @@ export default function CreateCasePage() {
                       type="button"
                       className="btn-add-item"
                       onClick={addNewItem}
-                      disabled={items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT}
+                      disabled={isPreparing || items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT}
                     >
                       <Ic name="camera" />＋ 品物を追加
                     </button>
@@ -772,6 +946,7 @@ export default function CreateCasePage() {
                           multiple
                           className="sr-only"
                           onChange={handleLooseFileChange}
+                          disabled={isPreparing}
                         />
                       </label>
                       {loosePhotos.length > 0 && (
@@ -820,7 +995,7 @@ export default function CreateCasePage() {
           {/* STEP 1: 写真（shoot モード = 品物ごとの撮影） */}
           {step === 0 && mode.kind === "shoot" && currentItem && (
             <div>
-              <button type="button" className="step1-back-link" onClick={exitShoot}>
+              <button type="button" className="step1-back-link" onClick={exitShoot} disabled={isPreparing}>
                 <Ic name="arrow" style={{ transform: "rotate(180deg)" }} />一覧へ戻る
               </button>
               <h2 className="step-title">品物 {currentItemIndex + 1} の写真</h2>
@@ -857,6 +1032,7 @@ export default function CreateCasePage() {
                     multiple
                     className="sr-only"
                     onChange={handleItemFileChange}
+                    disabled={isPreparing}
                   />
                 </label>
 
@@ -904,7 +1080,7 @@ export default function CreateCasePage() {
                   </div>
                 </div>
 
-                <button type="button" className="item-delete-link" onClick={deleteCurrentItem}>
+                <button type="button" className="item-delete-link" onClick={deleteCurrentItem} disabled={isPreparing}>
                   この品物を削除
                 </button>
               </div>
@@ -917,10 +1093,11 @@ export default function CreateCasePage() {
               <h2 className="step-title">ご利用目的を選択</h2>
               <p className="step-desc">あてはまるものを選んでください。業者のマッチングに使用します。</p>
               <div className="form-card">
-                <div className="purpose-grid">
+                <div className="purpose-grid" role="group" aria-label="ご利用目的">
                   {PURPOSES.map((p) => (
-                    <button key={p} type="button" className={`purpose-card${purpose === p ? " selected" : ""}`} onClick={() => setPurpose(p)}>
+                    <button key={p} type="button" className={`purpose-card${purpose === p ? " selected" : ""}`} aria-pressed={purpose === p} onClick={() => setPurpose(p)}>
                       {p}
+                      {purpose === p ? <Ic name="check" /> : null}
                     </button>
                   ))}
                 </div>
@@ -939,35 +1116,35 @@ export default function CreateCasePage() {
               <div className="form-card">
                 <div className="field-row">
                   <div className="field">
-                    <label>都道府県</label>
+                    <label htmlFor="create-prefecture">都道府県</label>
                     <div className="select-wrap">
-                      <select value={prefecture} onChange={(e) => setPrefecture(e.target.value)}>
+                      <select id="create-prefecture" value={prefecture} onChange={(e) => setPrefecture(e.target.value)}>
                         {PREFECTURES.map((p) => <option key={p} value={p}>{p}</option>)}
                       </select>
                     </div>
                   </div>
                   <div className="field">
-                    <label>市区町村<span className="req">必須</span></label>
-                    <input type="text" maxLength={64} value={city} onChange={(e) => setCity(e.target.value)} placeholder="世田谷区" />
+                    <label htmlFor="create-city">市区町村<span className="req">必須</span></label>
+                    <input id="create-city" type="text" required maxLength={64} value={city} onChange={(e) => setCity(e.target.value)} placeholder="世田谷区" />
                   </div>
                 </div>
                 <div className="field">
-                  <label>番地・建物名・部屋番号<span className="opt">任意・業者決定後に開示</span></label>
-                  <input type="text" maxLength={200} value={addressDetail} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
+                  <label htmlFor="create-address">番地・建物名・部屋番号<span className="opt">任意・業者決定後に開示</span></label>
+                  <input id="create-address" type="text" maxLength={200} value={addressDetail} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
                 </div>
                 <div className="field-row">
                   <div className="field">
-                    <label>住居タイプ</label>
+                    <label htmlFor="create-housing-type">住居タイプ</label>
                     <div className="select-wrap">
-                      <select value={housingType} onChange={(e) => setHousingType(e.target.value)}>
+                      <select id="create-housing-type" value={housingType} onChange={(e) => setHousingType(e.target.value)}>
                         {HOUSING_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </div>
                   </div>
                   <div className="field">
-                    <label>間取り</label>
+                    <label htmlFor="create-floor-plan">間取り</label>
                     <div className="select-wrap">
-                      <select value={floorPlan} onChange={(e) => setFloorPlan(e.target.value)}>
+                      <select id="create-floor-plan" value={floorPlan} onChange={(e) => setFloorPlan(e.target.value)}>
                         {FLOOR_PLANS.map((f) => <option key={f} value={f}>{f}</option>)}
                       </select>
                     </div>
@@ -975,11 +1152,11 @@ export default function CreateCasePage() {
                 </div>
                 <div className="field-row">
                   <div className="field">
-                    <label>階数</label>
-                    <input type="number" min={0} max={100} value={floorNumber} onChange={(e) => setFloorNumber(e.target.value)} placeholder="3" />
+                    <label htmlFor="create-floor-number">階数</label>
+                    <input id="create-floor-number" type="number" min={0} max={100} value={floorNumber} onChange={(e) => setFloorNumber(e.target.value)} placeholder="3" />
                   </div>
                   <div className="field">
-                    <label>エレベーター</label>
+                    <label htmlFor="ev">エレベーター</label>
                     <div className="check-row">
                       <input type="checkbox" id="ev" checked={hasElevator} onChange={(e) => setHasElevator(e.target.checked)} />
                       <label htmlFor="ev">エレベーターあり（なし・わからない場合はチェック不要）</label>
@@ -1029,6 +1206,14 @@ export default function CreateCasePage() {
                 <span>住所詳細・連絡先は業者決定まで開示されません。業者に見えるのは写真・品目・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみです。</span>
               </div>
               <div className="hint-banner">
+                <Ic name="camera" className="hint-ic" />
+                <span>
+                  写真は、品物の説明を自動で作るためにGoogle（米国）のAIサービスへ送られます（位置情報は取り除きます）。人の顔・書類・宛名などが写っていないかご確認ください。詳しくは
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a>
+                  をご覧ください（別タブで開きます）。
+                </span>
+              </div>
+              <div className="hint-banner">
                 <Ic name="clock" className="hint-ic" />
                 <span>送信後、写真をもとにした説明づくりは案件の画面で進みます（通常1〜2分）。この画面での待ち時間はありません。</span>
               </div>
@@ -1040,10 +1225,12 @@ export default function CreateCasePage() {
               )}
             </div>
           )}
+          </>)}
         </div>
       </main>
 
       {/* flow-footer */}
+      {contentHidden ? null : (
       <div className="flow-footer">
         <div className="inner">
           {step === 0 && mode.kind === "shoot" ? (
@@ -1052,7 +1239,7 @@ export default function CreateCasePage() {
                 type="button"
                 className="btn-flow-next"
                 onClick={exitShoot}
-                disabled={!currentItem || currentItem.photos.length === 0 || !checkedHints.has(`${currentItem.id}:confirm`)}
+                disabled={isPreparing || !currentItem || currentItem.photos.length === 0 || !checkedHints.has(`${currentItem.id}:confirm`)}
                 title={currentItem && currentItem.photos.length > 0 && !checkedHints.has(`${currentItem.id}:confirm`) ? "「品物の状態が正確に確認できる写真を撮影しました」にチェックを入れてください" : undefined}
               >
                 この品物の撮影を完了<Ic name="arrow" />
@@ -1070,7 +1257,7 @@ export default function CreateCasePage() {
           ) : (
             <>
               {step > 0 && (
-                <button type="button" className="btn-flow-back" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={submitting}>
+                <button type="button" className="btn-flow-back" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={submitting || isPreparing}>
                   戻る
                 </button>
               )}
@@ -1104,6 +1291,7 @@ export default function CreateCasePage() {
           )}
         </div>
       </div>
+      )}
 
       {/* 離脱確認モーダル（ブラウザバック検知時。beforeunload はブラウザ標準ダイアログに委ねる） */}
       {leaveConfirmOpen && (

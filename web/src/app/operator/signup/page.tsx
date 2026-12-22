@@ -149,16 +149,6 @@ export default function OperatorSignupPage() {
               案件の閲覧と入札は、古物商許可証をご提出いただき、運営が承認した後にご利用いただけます。
             </p>
 
-            {error ? (
-              <div className="auth-error" role="alert">
-                <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 16, height: 16, fill: "none", stroke: "var(--danger)", strokeWidth: 2, strokeLinecap: "round", flexShrink: 0 }}>
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 8v4M12 16h.01" />
-                </svg>
-                {error}
-              </div>
-            ) : null}
-
             <form onSubmit={onSubmit} noValidate>
               {/* 招待コード（任意・アコーディオン表示） */}
               <div style={{ marginBottom: 18 }}>
@@ -259,6 +249,17 @@ export default function OperatorSignupPage() {
                   <Link href="/terms">利用規約</Link>および<Link href="/privacy">プライバシーポリシー</Link>に同意します
                 </label>
               </div>
+
+              {/* 失敗は送信ボタンのそばに出す（フォーム上部だと画面外で、押しても何も起きないように見える）。 */}
+              {error ? (
+                <div className="auth-error" role="alert">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 16, height: 16, fill: "none", stroke: "var(--danger)", strokeWidth: 2, strokeLinecap: "round", flexShrink: 0 }}>
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 8v4M12 16h.01" />
+                  </svg>
+                  {error}
+                </div>
+              ) : null}
 
               <button type="submit" disabled={busy} className="btn btn-primary btn-block btn-lg">
                 {busy ? (

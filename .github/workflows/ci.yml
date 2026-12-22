@@ -144,6 +144,7 @@ jobs:
         working-directory: web
     env:
       # next build 用のダミー値。実際の値は Vercel の Environment Variables に設定済み。
+      # NEXT_PUBLIC_API_URL が空・不正だと next build は開始時に失敗する（web/next.config.ts の検査）。
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
       AUTH_SECRET: ci-dummy-secret-not-for-production-use-only
       APP_BASE_URL: http://localhost:3000

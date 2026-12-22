@@ -80,7 +80,11 @@ export function Notice({
     success: "border-kdz-line bg-[var(--mint)] text-kdz-green",
   }[tone];
   return (
-    <div className={`rounded-kdz-s border px-4 py-3 text-[15px] leading-relaxed ${styles}`}>
+    <div
+      // エラーは表示された時点で読み上げる（他の tone は静かに表示する）。
+      role={tone === "error" ? "alert" : undefined}
+      className={`rounded-kdz-s border px-4 py-3 text-[15px] leading-relaxed ${styles}`}
+    >
       {children}
     </div>
   );

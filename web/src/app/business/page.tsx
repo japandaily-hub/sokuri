@@ -20,6 +20,7 @@ import { submitOperatorApplication, toDisplayMessage } from "@/lib/katadzuke-api
 import { VENDOR_CASES, VENDOR_CASE_NOTE } from "@/lib/model-cases";
 import { VENDOR_CATEGORY_NAMES } from "@/lib/categories";
 import { useBankSuggestions, useBranchSuggestions } from "@/lib/bank-lookup";
+import { firstErrorKey, formErrorSummary } from "@/lib/form-errors";
 
 /**
  * 銀行名・支店名のオートコンプリート入力欄（bank.teraren.com 公開APIの候補を表示）。
@@ -35,6 +36,7 @@ function BankAutocompleteInput({
   loading,
   placeholder,
   hasError,
+  errorId,
 }: {
   id: string;
   value: string;
@@ -44,6 +46,8 @@ function BankAutocompleteInput({
   loading: boolean;
   placeholder?: string;
   hasError?: boolean;
+  /** 誤りがあるときの、エラー文の id。 */
+  errorId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -81,6 +85,8 @@ function BankAutocompleteInput({
         aria-expanded={open && suggestions.length > 0}
         aria-controls={listboxId}
         aria-autocomplete="list"
+        aria-invalid={hasError || undefined}
+        aria-describedby={errorId}
         aria-activedescendant={highlight >= 0 ? `${id}-option-${highlight}` : undefined}
         className={hasError ? "has-error" : undefined}
         onChange={(e) => {
@@ -318,7 +324,7 @@ const FAQ_ITEMS = [
   // r10 H2 是正: 業者向けの支払いの説明がどこにも無かった。
   // ペルソナ第3周: 「成約後にご案内します」だけでは誰が誰に払うか分からなかったため、規約・表記にある事実だけを足し、
   // 未決定の部分は未決定と書く。根拠: terms/TermsTabs.tsx:168（運営者は買取取引の当事者にならない）、legal/page.tsx:66,183,228-236
-  // （買取を行うのは登録業者・支払い方法と時期は成約後にご案内）、privacy/page.tsx:178-184（運営が代金を受け取る・送金するとは書かない／
+  // （買取を行うのは登録業者・支払い方法と時期は成約後にチャットで確認）、privacy/page.tsx:178-184（運営が代金を受け取る・送金するとは書かない／
   // 業者の振込先口座は申込内容の確認にのみ使う）。決済方針は法務確認後の確定まで断定しない。
   {
     q: "買取代金は、誰がどのように支払いますか？",
@@ -326,7 +332,7 @@ const FAQ_ITEMS = [
       <>
         買取を行うのは登録業者で、運営者（カタヅケ運営事務局）は買取取引の当事者ではありません（
         <Link href="/terms#tu-2">利用規約 第2条</Link>
-        ）。代金の支払い方法と時期は、まだ決まっていません。決まり次第、成約後にご案内します。申込時にお預かりする口座情報は、現時点では代金の受け取りには使いません。
+        ）。代金の支払い方法と時期は、成約後に取引画面のチャットでユーザーとご確認ください。ご不明な点は運営へお問い合わせください。申込時にお預かりする口座情報は、現時点では代金の受け取りには使いません。
       </>
     ),
   },
@@ -452,6 +458,26 @@ const REQUIRED_MESSAGE: Partial<Record<keyof FormState, string>> = {
   accountHolder: "必須項目です",
 };
 
+/** 入力欄の id（画面の並び順）。送信時に誤りがある最初の欄へ移動するのに使う。 */
+const FIELD_IDS = {
+  company: "company",
+  rep: "rep",
+  repName: "rep-name",
+  registeredAddress: "registered-address",
+  email: "email",
+  phone: "phone",
+  bizType: "biz-type",
+  licenseNumber: "license-number",
+  area: "area",
+  bankName: "bank-name",
+  branchName: "branch-name",
+  accountType: "account-type",
+  accountNumber: "account-number",
+  accountHolder: "account-holder",
+  agree: "agree",
+} as const satisfies Partial<Record<keyof FormState, string>>;
+const FIELD_ORDER = Object.keys(FIELD_IDS) as (keyof typeof FIELD_IDS)[];
+
 /** 古物商許可番号は必須チェックとは別に、文字数の下限を持つ（形式チェック）。 */
 const LICENSE_NUMBER_MIN_LENGTH = 5;
 const LICENSE_NUMBER_TOO_SHORT_MESSAGE = `古物商許可番号は${LICENSE_NUMBER_MIN_LENGTH}文字以上で入力してください`;
@@ -518,7 +544,14 @@ export default function BusinessPage() {
     }
     if (!form.agree) next.agree = AGREE_REQUIRED_MESSAGE;
     setInvalid(next);
-    if (Object.keys(next).length > 0) return;
+    const firstKey = firstErrorKey(FIELD_ORDER, next);
+    if (firstKey) {
+      // noValidate のためブラウザは欄へ移動しない。最初の誤りの欄へ移動して焦点を当てる。
+      const field = document.getElementById(FIELD_IDS[firstKey]);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     setSubmitError(null);
     setBusy(true);
@@ -569,7 +602,16 @@ export default function BusinessPage() {
   const invClass = (key: string) => (invalid[key] ? " has-error" : "");
   /** フィールド直下に置くインラインエラー。無ければ何も描画しない
    *  （JSX を返す関数であってコンポーネントではないため、レンダーごとの再定義でも再マウントは起きない）。 */
-  const fieldError = (key: string) => (invalid[key] ? <p className="field-error">{invalid[key]}</p> : null);
+  const fieldError = (key: keyof typeof FIELD_IDS) =>
+    invalid[key] ? (
+      <p className="field-error" id={`${FIELD_IDS[key]}-error`}>
+        {invalid[key]}
+      </p>
+    ) : null;
+  /** 誤りがある欄に付ける属性（読み上げでエラー文まで届くようにする）。 */
+  const errorAttrs = (key: keyof typeof FIELD_IDS) =>
+    invalid[key] ? { "aria-invalid": true, "aria-describedby": `${FIELD_IDS[key]}-error` } : {};
+  const errorSummary = formErrorSummary(invalid);
 
   return (
     <div className="business-page bare-scope">
@@ -1047,6 +1089,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="company"
+                          {...errorAttrs("company")}
                           name="company"
                           placeholder="株式会社〇〇"
                           className={invClass("company").trim()}
@@ -1062,6 +1105,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="rep"
+                          {...errorAttrs("rep")}
                           name="rep"
                           placeholder="山田 太郎"
                           className={invClass("rep").trim()}
@@ -1080,6 +1124,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="rep-name"
+                          {...errorAttrs("repName")}
                           name="rep-name"
                           placeholder="代表取締役 山田 太郎"
                           className={invClass("repName").trim()}
@@ -1095,6 +1140,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="registered-address"
+                          {...errorAttrs("registeredAddress")}
                           name="registered-address"
                           placeholder="東京都千代田区〇〇1-2-3"
                           className={invClass("registeredAddress").trim()}
@@ -1112,6 +1158,7 @@ export default function BusinessPage() {
                       <input
                         type="email"
                         id="email"
+                        {...errorAttrs("email")}
                         name="email"
                         placeholder="info@company.co.jp"
                         className={invClass("email").trim()}
@@ -1128,6 +1175,7 @@ export default function BusinessPage() {
                       <input
                         type="tel"
                         id="phone"
+                        {...errorAttrs("phone")}
                         name="phone"
                         placeholder="03-0000-0000"
                         className={invClass("phone").trim()}
@@ -1144,6 +1192,7 @@ export default function BusinessPage() {
                       <div className="select-wrap">
                         <select
                           id="biz-type"
+                          {...errorAttrs("bizType")}
                           name="biz-type"
                           className={invClass("bizType").trim()}
                           value={form.bizType}
@@ -1173,6 +1222,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="license-number"
+                          {...errorAttrs("licenseNumber")}
                           name="license-number"
                           placeholder="東京都公安委員会 第XXXXXXXXXX号"
                           className={invClass("licenseNumber").trim()}
@@ -1203,6 +1253,7 @@ export default function BusinessPage() {
                       <div className="select-wrap">
                         <select
                           id="area"
+                          {...errorAttrs("area")}
                           name="area"
                           className={invClass("area").trim()}
                           value={form.area}
@@ -1307,6 +1358,7 @@ export default function BusinessPage() {
                           loading={bankSuggestions.loading}
                           placeholder="〇〇銀行"
                           hasError={!!invalid.bankName}
+                          errorId={invalid.bankName ? "bank-name-error" : undefined}
                         />
                         {fieldError("bankName")}
                       </div>
@@ -1323,6 +1375,7 @@ export default function BusinessPage() {
                           loading={branchSuggestions.loading}
                           placeholder="〇〇支店"
                           hasError={!!invalid.branchName}
+                          errorId={invalid.branchName ? "branch-name-error" : undefined}
                         />
                         {fieldError("branchName")}
                       </div>
@@ -1336,6 +1389,7 @@ export default function BusinessPage() {
                         <div className="select-wrap">
                           <select
                             id="account-type"
+                            {...errorAttrs("accountType")}
                             name="account-type"
                             className={invClass("accountType").trim()}
                             value={form.accountType}
@@ -1357,6 +1411,7 @@ export default function BusinessPage() {
                         <input
                           type="text"
                           id="account-number"
+                          {...errorAttrs("accountNumber")}
                           name="account-number"
                           placeholder="1234567"
                           className={invClass("accountNumber").trim()}
@@ -1374,6 +1429,7 @@ export default function BusinessPage() {
                       <input
                         type="text"
                         id="account-holder"
+                        {...errorAttrs("accountHolder")}
                         name="account-holder"
                         placeholder="カ）〇〇"
                         className={invClass("accountHolder").trim()}
@@ -1390,6 +1446,7 @@ export default function BusinessPage() {
                       <input
                         type="checkbox"
                         id="agree"
+                        {...errorAttrs("agree")}
                         name="agree"
                         checked={form.agree}
                         onChange={(e) => update("agree", e.target.checked)}
@@ -1409,6 +1466,11 @@ export default function BusinessPage() {
                   {submitError ? <Notice tone="danger">{submitError}</Notice> : null}
 
                   <div className="submit-area">
+                    {errorSummary ? (
+                      <p className="field-error" role="alert">
+                        {errorSummary}
+                      </p>
+                    ) : null}
                     <button type="submit" className="btn-submit" disabled={busy}>
                       <SendIcon />
                       {busy ? "送信中…" : "業者登録を申し込む"}
