@@ -12,10 +12,11 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import (
     Actor,
-    assert_operator_not_suspended,
+    assert_operator_verified,
     get_case_viewer_actor,
     get_current_user,
     get_verified_operator,
+    relock_operator,
 )
 from app.core.limits import BID_RAISE_MIN_STEP, MAX_BID_REVISIONS
 from app.db.models.bid import (
@@ -173,6 +174,10 @@ async def create_bid(
     # Case行をロックする（TOCTOU対策。create_bid のみこのロック規約に未参加
     # だった。security review 指摘対応）。
     await lock_case_row(session, case_id)
+    # 案件のロック待ちの間に停止・退会・承認取消された業者の入札を残さない
+    # （update_my_bid と同じ再確認。Case → Operator の順でロックする）。
+    await relock_operator(session, operator)
+    assert_operator_verified(operator)
     case = await _get_case(session, case_id)
     if case.status not in ("open", "bidding"):
         raise HTTPException(
@@ -261,24 +266,12 @@ async def update_my_bid(
     """
     await lock_case_row(session, case_id)
     # security review Low指摘対応: cancel_case/select と同じ理由で、自社
-    # Operator行もロックし停止（is_suspended）・退会（deleted_at）を同一
+    # Operator行もロックし停止（is_suspended）・退会（deleted_at）・承認状態を同一
     # トランザクション内で再検証する（停止処理との競合窓を閉じる。
     # get_verified_operator の判定は依存性解決時点のスナップショットのため、
     # 直後に運営が当該業者を停止しても本処理は素通りしてしまう）。
-    operator_deleted_at = await lock_operator_row(session, operator.id)
-    if operator_deleted_at is not None:
-        # get_current_operator の論理削除ゲート（_CRED_EXC・401）と同一の
-        # 契約に揃える（退会済みトークンは呼び出し経路によらず同じ扱いにする）。
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials. Please log in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    await session.refresh(operator)
-    # get_current_operator と同一の SUSPENDED_ACCOUNT_DETAIL（403）を再利用する
-    # （security review Low指摘対応: ロック取得後の最新状態で停止処理との
-    # 競合を再検証する）。
-    assert_operator_not_suspended(operator)
+    await relock_operator(session, operator)
+    assert_operator_verified(operator)
 
     case = await _get_case(session, case_id)
     if case.status not in ("open", "bidding"):

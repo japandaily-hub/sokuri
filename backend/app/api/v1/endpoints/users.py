@@ -718,6 +718,13 @@ async def _delete_and_anonymize_user(
     呼び出し側で認可・再認証等のガードを済ませてから呼ぶこと
     （本関数自体は誰が・なぜ呼んだかを一切検証しない）。
     """
+    # 業者の選択（bids.select_bid。Case 行をロックする）と直列化してから進行中の取引を数える。
+    # ロックなしだと、数えた後・匿名化の前に選択が commit され、住所も連絡先も無い進行中の
+    # 成約が残る。先に選択が走っていればここで待ち、次の文は commit 済みの成約を数える。
+    # 複数行は id 順にロックする（本人退会と運営削除が重なっても順序が同じになる）。
+    await session.execute(
+        select(Case.id).where(Case.user_id == user.id).order_by(Case.id).with_for_update()
+    )
     active_txn_count = await session.scalar(
         select(func.count())
         .select_from(Transaction)
