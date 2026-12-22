@@ -59,6 +59,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# 運営の動作確認用の業者（実在しない）。公開の業者一覧にだけ出さない（実在の審査済み業者と
+# 誤認させないため）。アカウントとデータは残し、ログインやプロフィールの表示には影響しない。
+_UNLISTED_DEMO_OPERATOR_IDS = (
+    uuid.UUID("788b2cb3-028f-440d-9e6c-245cdb26bde6"),
+    uuid.UUID("c12463b9-fb23-48b6-af15-c5d66db10c9c"),
+)
+
 
 async def _get_or_create_profile(session: AsyncSession, operator_id: uuid.UUID) -> OperatorProfile:
     profile = await session.get(OperatorProfile, operator_id)
@@ -271,6 +278,7 @@ async def list_vendors(
                 Operator.is_suspended.is_(False),
                 # 退会済み業者は公開一覧から除外する（r8-M6）。
                 Operator.deleted_at.is_(None),
+                Operator.id.not_in(_UNLISTED_DEMO_OPERATOR_IDS),
             )
             .order_by(
                 Operator.good_count.desc(),
