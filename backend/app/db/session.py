@@ -60,8 +60,9 @@ AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
 def get_background_session_factory() -> async_sessionmaker[AsyncSession]:
     """BackgroundTasks 用に「新しいセッション」を開くためのファクトリを返す。
 
-    リクエストスコープの :class:`AsyncSession`（``get_session``）はレスポンス送出時に
-    クローズされるため、レスポンス後に走る BackgroundTasks から使い回してはならない。
+    リクエストスコープの :class:`AsyncSession`（``get_session``）は応答を送る前に
+    閉じられる（app/api/db_release.py）ため、応答後に走る BackgroundTasks から
+    使い回してはならない。
     また、長時間処理（AI 解析）をリクエストスコープのセッションで行うとコネクションを
     掴んだままになる（r6 ADD-1）。
 
@@ -78,6 +79,10 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     Yields:
         トランザクション境界はハンドラ側で明示的に commit すること。
         例外発生時はコンテキストマネージャが自動でロールバックする。
+
+    注意: yield 依存の後始末（この ``async with`` の終了）は、応答の送信と BackgroundTasks の
+    完了の**後**に走る。接続を早く返すのは ``release_db_connection_before_response``
+    （app/api/db_release.py。api_router 共通の依存）の役目。
     """
     async with AsyncSessionLocal() as session:
         yield session

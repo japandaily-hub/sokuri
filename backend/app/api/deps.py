@@ -21,6 +21,7 @@ from app.core.security import decode_access_token
 from app.db.models.operator import Operator
 from app.db.models.user import User
 from app.db.session import get_session
+from app.services.case_lock import lock_operator_row
 
 logger = logging.getLogger(__name__)
 
@@ -424,6 +425,12 @@ async def get_verified_operator(
     （active / limited を許可）で判定する（r12 決定1: 従来 pending にも
     公開案件を見せていた分岐は撤去済み）。
     """
+    assert_operator_verified(operator)
+    return operator
+
+
+def assert_operator_verified(operator: Operator) -> None:
+    """未承認（vendor_status が "active" 以外）・停止中の業者を 403 で止める。"""
     if operator.vendor_status != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -432,7 +439,19 @@ async def get_verified_operator(
     # N-6対応: assert_operator_not_suspended と同一の dict detail を使う
     # （複製されていた文字列 detail を残すと契約が再度非対称に戻るため）。
     assert_operator_not_suspended(operator)
-    return operator
+
+
+async def relock_operator(session: AsyncSession, operator: Operator) -> None:
+    """業者行をロックし、退会（401）・停止（403）を最新の状態で確かめ直す。
+
+    認証の判定は依存の解決時点のスナップショットのため、その後のロック待ちや本文の受信中に
+    退会・停止されうる。書き込みの直前に呼ぶ。ロックは呼び出し元の commit まで保持する。
+    案件行もロックする場合は Case → Operator の順（services/case_lock.py の規約）。
+    """
+    if await lock_operator_row(session, operator.id) is not None:
+        raise _CRED_EXC()
+    await session.refresh(operator)
+    assert_operator_not_suspended(operator)
 
 
 @dataclass

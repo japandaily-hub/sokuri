@@ -20,6 +20,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     OPERATOR_APPROVAL_REQUIRED_DETAIL,
@@ -32,10 +33,16 @@ from app.core.http_errors import http_exception_factory
 from app.core.log_throttle import ThrottledLogger
 from app.db.models.operator import Operator
 from app.db.models.user import User
+from app.db.session import get_session
 from app.schemas_katadzuke import PresignRequest, PresignResponse
 from app.services import storage
 from app.services.image_metadata import ImageMetadataError, strip_image_metadata
 from app.services.storage import MAX_UPLOAD_BYTES, StorageKeyConflictError, StorageUnavailableError
+from app.services.upload_slots import (
+    UPLOAD_RECEIVE_DEADLINE_SEC,
+    UPLOAD_RECEIVE_TIMEOUT,
+    upload_slot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +158,7 @@ async def upload(
     storage_key: str,
     request: Request,
     user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> None:
     # 認証（Depends）は本関数の呼び出し前に解決済みのため、未認証のまま巨大
     # ボディを読み込む経路は無い。ただし認証済みユーザーが巨大なボディを送信
@@ -166,46 +174,55 @@ async def upload(
         if declared_length is not None and declared_length > _MAX_DECLARED_CONTENT_LENGTH:
             raise _TOO_LARGE()
 
-    chunks: list[bytes] = []
-    total_bytes = 0
-    async for chunk in request.stream():
-        total_bytes += len(chunk)
-        if total_bytes > MAX_UPLOAD_BYTES:
-            raise _TOO_LARGE()
-        chunks.append(chunk)
-    data = b"".join(chunks)
+    # 認証で取った DB 接続を、本文の受信と保存先の待ちに入る前に返す（遅い送信や R2 の遅延で
+    # プールが埋まらないように）。以降は DB を使わない。
+    user_id = user.id
+    await session.commit()
+    async with upload_slot():
+        chunks: list[bytes] = []
+        total_bytes = 0
+        try:
+            async with asyncio.timeout(UPLOAD_RECEIVE_DEADLINE_SEC):
+                async for chunk in request.stream():
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_UPLOAD_BYTES:
+                        raise _TOO_LARGE()
+                    chunks.append(chunk)
+        except TimeoutError as exc:
+            raise UPLOAD_RECEIVE_TIMEOUT() from exc
+        data = b"".join(chunks)
 
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="ファイルが空です。写真を選び直してお試しください。",
-        )
-    # Content-Type ヘッダ・拡張子は詐称可能なため信用せず、実バイト列の先頭
-    # シグネチャ（マジックバイト）で画像形式を判定する（security review 指摘対応。
-    # operator_license.py の許可証画像アップロードと同じ方式に統一する）。
-    image_ext = storage.sniff_image_ext(data)
-    if image_ext is None:
-        raise _UNSUPPORTED_IMAGE()
-    # 位置情報（EXIF の GPS 等）を含むメタデータを保存前に除去する（security review
-    # 確定指摘・MEDIUM 対応）。web の「既存案件への写真追加」等は元ファイルをそのまま
-    # 送るため、サーバ側での除去を正本とする。形式は拡張子ではなく上の sniff 結果で
-    # 決める。数 MB の写真で数 ms の CPU 処理のため、イベントループを塞がないよう
-    # スレッドへ逃がす。除去できない画像は元のバイト列を保存せず 415 で拒否する。
-    try:
-        sanitized_data = await asyncio.to_thread(strip_image_metadata, data, image_ext)
-    except ImageMetadataError as exc:
-        _note_upload_strip_failure(user.id, image_ext, exc)
-        raise _UNSUPPORTED_IMAGE() from exc
-    try:
-        await storage.save_bytes(storage_key, sanitized_data)
-    except StorageKeyConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
-        ) from exc
-    except StorageUnavailableError as exc:
-        raise _UPLOAD_STORAGE_UNAVAILABLE() from exc
+        if not data:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="ファイルが空です。写真を選び直してお試しください。",
+            )
+        # Content-Type ヘッダ・拡張子は詐称可能なため信用せず、実バイト列の先頭
+        # シグネチャ（マジックバイト）で画像形式を判定する（security review 指摘対応。
+        # operator_license.py の許可証画像アップロードと同じ方式に統一する）。
+        image_ext = storage.sniff_image_ext(data)
+        if image_ext is None:
+            raise _UNSUPPORTED_IMAGE()
+        # 位置情報（EXIF の GPS 等）を含むメタデータを保存前に除去する（security review
+        # 確定指摘・MEDIUM 対応）。web の「既存案件への写真追加」等は元ファイルをそのまま
+        # 送るため、サーバ側での除去を正本とする。形式は拡張子ではなく上の sniff 結果で
+        # 決める。数 MB の写真で数 ms の CPU 処理のため、イベントループを塞がないよう
+        # スレッドへ逃がす。除去できない画像は元のバイト列を保存せず 415 で拒否する。
+        try:
+            sanitized_data = await asyncio.to_thread(strip_image_metadata, data, image_ext)
+        except ImageMetadataError as exc:
+            _note_upload_strip_failure(user_id, image_ext, exc)
+            raise _UNSUPPORTED_IMAGE() from exc
+        try:
+            await storage.save_bytes(storage_key, sanitized_data)
+        except StorageKeyConflictError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        except StorageUnavailableError as exc:
+            raise _UPLOAD_STORAGE_UNAVAILABLE() from exc
 
 
 def _if_none_match_matches(header_value: str, etag: str) -> bool:
@@ -232,6 +249,7 @@ async def serve_file(
     storage_key: str,
     request: Request,
     operator: Operator | None = Depends(get_optional_operator),
+    session: AsyncSession = Depends(get_session),
 ) -> Response:
     """保存済み画像を配信する（従来どおり無認証の capability URL）。
 
@@ -307,6 +325,10 @@ async def serve_file(
 
     if not storage.is_valid_key(storage_key):
         raise _FILE_NOT_FOUND()
+
+    # 業者トークン付きの場合は認証で DB 接続を借りているため、保存先の読み取りを待つ前に返す
+    # （トークンなしの配信はトランザクションが無く、何もしない）。
+    await session.commit()
 
     etag = f'"{storage_key}"'
     cache_headers = {

@@ -81,11 +81,15 @@ async def _get_case(
     return case
 
 
-def _authorize_owner(case: Case, user: User) -> None:
+def _assert_owner_or_admin(case: Case, user: User) -> None:
     if case.user_id != user.id and user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="この案件への権限がありません。"
         )
+
+
+def _authorize_owner(case: Case, user: User) -> None:
+    _assert_owner_or_admin(case, user)
     if case.user_id != user.id:
         # ここに到達するのは role == "admin" によるバイパスのみ（security review
         # 指摘対応・M-2）。所有者以外による変更は監査目的で必ず記録する。
@@ -144,6 +148,8 @@ async def _delete_storage_if_unreferenced(session: AsyncSession, storage_key: st
             remaining,
         )
         return
+    # 保存先の削除を待つ間、件数確認で取った DB 接続を持ち続けない。
+    await session.commit()
     try:
         await storage.delete_bytes(storage_key)
     except Exception:  # noqa: BLE001 - ベストエフォート削除。失敗してもAPI応答自体は成功のまま返す。
@@ -281,16 +287,20 @@ async def add_case_item_photo(
     # for_update=True: 写真枚数上限チェック（len(item.photos)/len(case.photos)）を
     # 同一案件への同時追加リクエストに対して原子的に行うため、行ロックを取得した
     # 状態で数え直す（security review 指摘対応・M-3）。
-    case = await _get_case(session, case_id, for_update=True)
-    _authorize_owner(case, user)
+    # 保存先（R2）の確認は行ロックの外で行う（ロックを持ったまま外部を待たない）。
+    # 所有者でない利用者にファイルの有無を教えないよう、先にロックなしで認可まで済ませる。
+    case = await _get_case(session, case_id)
+    _assert_owner_or_admin(case, user)
     _ensure_mutable(case)
-    item = _get_item_or_404(case, item_id)
+    _get_item_or_404(case, item_id)
 
     if not storage.is_valid_key(body.storage_key):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="storage_key が不正です。presign からやり直してください。",
         )
+    # 外部を待つ間は DB 接続も返す（ここまでは読み取りだけ）。
+    await session.commit()
     try:
         photo_exists = await storage.exists(body.storage_key)
     except StorageUnavailableError as exc:
@@ -300,6 +310,11 @@ async def add_case_item_photo(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="アップロード済みのファイルが見つかりません。presign → PUT を先に実行してください。",
         )
+    # ここからロックを取り、所有者・状態・品物を最新の値で判定し直す。
+    case = await _get_case(session, case_id, for_update=True)
+    _authorize_owner(case, user)
+    _ensure_mutable(case)
+    item = _get_item_or_404(case, item_id)
     if len(item.photos) >= MAX_PHOTOS_PER_ITEM:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

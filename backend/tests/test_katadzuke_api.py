@@ -28,6 +28,7 @@ from app.db.session import get_session
 from app.schemas_katadzuke import CURRENT_OPERATOR_TERMS_VERSION
 from app.services import storage
 from app.services.storage import StorageUnavailableError
+from tests.test_txn_state_integrity import _confirm_visit_today
 
 
 def create_test_app(session: AsyncSession) -> FastAPI:
@@ -514,6 +515,8 @@ async def test_full_flow_bid_select_reduction_complete_review(
 
     r = await client.get(f"/api/v1/transactions/{txn_id}", headers=_auth(op2_token))
     assert r.status_code == 403
+
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
@@ -3990,6 +3993,7 @@ async def test_create_reduction_notifies_case_owner(
     user_token, op_token, case_id, txn_id = await _create_txn_for_notify_tests(
         client, db_session, admin_token
     )
+    await _confirm_visit_today(client, user_token, txn_id)
 
     with patch(
         "app.api.v1.endpoints.reductions.notify_dispatch.dispatch_reduction_requested",
@@ -4015,6 +4019,7 @@ async def test_decide_reduction_notifies_operator(
     user_token, op_token, case_id, txn_id = await _create_txn_for_notify_tests(
         client, db_session, admin_token
     )
+    await _confirm_visit_today(client, user_token, txn_id)
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",
         json={"requested_amount": 40000, "reason": "現地確認の結果、破損が見つかったため"},

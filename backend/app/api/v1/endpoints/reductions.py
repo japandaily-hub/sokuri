@@ -30,6 +30,7 @@ from app.schemas_katadzuke import (
 )
 from app.services import notify_dispatch
 from app.services.case_lock import lock_transaction_rows
+from app.services.visit_schedule import today_jst
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,22 @@ async def create_reduction(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="減額申請できる状態ではありません。",
+        )
+    # 利用規約 第5条: 減額は訪問時に品物を実際に確認した場合にのみ可能。訪問日が確定し、
+    # その日（日本時間）を迎えてから受け付ける（request_completion の訪問日ゲートと同じ基準）。
+    # 時刻は見ない（同じ日の早めの到着を止めない）。visit_time_slot の文字列は解釈しない。
+    # visiting なのに visit_date が無いデータは日付で判定できないため受け付ける（日程の確定は
+    # 済んでおり、後から日付を入れる手段が無く止めると恒久的に申請できない。成立には依頼者の
+    # 承認が要る）。
+    if txn.status != "visiting":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="減額申請は、訪問日程が確定し、訪問日を迎えてから行えます。",
+        )
+    if txn.visit_date is not None and txn.visit_date > today_jst():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"減額申請は訪問日（{txn.visit_date.month}月{txn.visit_date.day}日）以降に行えます。",
         )
     if any(r.status == "pending" for r in txn.reduction_requests):
         raise HTTPException(

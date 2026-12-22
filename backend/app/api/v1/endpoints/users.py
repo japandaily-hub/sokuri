@@ -279,7 +279,7 @@ async def get_my_bank_account(user: User = Depends(get_current_user)) -> UserBan
 
 
 _BANK_ACCOUNT_CURRENT_PASSWORD_REQUIRED = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="現在のパスワードを入力してください。",
 )
 
@@ -559,7 +559,7 @@ async def unlink_line(
 # ──────────────────────────── アカウント削除（退会） ────────────────────────────
 
 _DELETE_CONFIRM_REQUIRED = http_exception_factory(
-    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     detail="削除の確認が必要です。",
 )
 # 退会（＝復旧不能な破壊的操作）の再認証失敗のみ 403 に統一する（r8-verify-fix の
@@ -718,6 +718,13 @@ async def _delete_and_anonymize_user(
     呼び出し側で認可・再認証等のガードを済ませてから呼ぶこと
     （本関数自体は誰が・なぜ呼んだかを一切検証しない）。
     """
+    # 業者の選択（bids.select_bid。Case 行をロックする）と直列化してから進行中の取引を数える。
+    # ロックなしだと、数えた後・匿名化の前に選択が commit され、住所も連絡先も無い進行中の
+    # 成約が残る。先に選択が走っていればここで待ち、次の文は commit 済みの成約を数える。
+    # 複数行は id 順にロックする（本人退会と運営削除が重なっても順序が同じになる）。
+    await session.execute(
+        select(Case.id).where(Case.user_id == user.id).order_by(Case.id).with_for_update()
+    )
     active_txn_count = await session.scalar(
         select(func.count())
         .select_from(Transaction)

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 # NOTE: 元実装で openai SDK 由来の OpenAIError を catch していたが、
@@ -33,6 +34,9 @@ from app.services.vision import ImageInputError, analyze_image
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+#: Gemini の順番待ち・再試行を含む解析全体の上限（秒）。超えたら 503 で返す。
+_ANALYZE_DEADLINE_SEC = 60.0
 
 # security review M-4対応: Gemini の生例外メッセージ（内部エンドポイント情報等を
 # 含みうる）をそのままクライアントへ返さない。詳細はサーバーログにのみ残す。
@@ -81,9 +85,24 @@ async def analyze(
     # （cases.py の create_case と同じパターン）。
     request.state.rate_limit.hit_account(str(user.id))
 
+    # 認証で取った DB 接続を、AI の応答を待つ前に返す（順番待ちと再試行の間、接続を占有しない）。
+    user_id = user.id
+    await session.commit()
+
     # 1. AI Vision で製品情報を抽出
     try:
-        vision_result = await analyze_image(body.base_image)
+        async with asyncio.timeout(_ANALYZE_DEADLINE_SEC):
+            vision_result = await analyze_image(body.base_image)
+    except TimeoutError as exc:
+        logger.warning(
+            "analyze: 解析が %s 秒以内に終わりませんでした - user_id=%s",
+            _ANALYZE_DEADLINE_SEC,
+            user_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_AI_SERVICE_UNAVAILABLE_DETAIL,
+        ) from exc
     except ImageInputError as exc:
         # 利用者が送った画像に起因するもの（固定文言）だけ、メッセージをそのまま返す。
         raise HTTPException(
