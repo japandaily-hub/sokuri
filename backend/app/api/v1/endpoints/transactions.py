@@ -197,9 +197,9 @@ async def list_transactions(
             prefecture=t.case.prefecture,
             city=t.case.city,
             company_name=t.bid.operator.company_name if actor.typ == "user" else None,
-            has_pending_reduction=any(
-                r.status == "pending" for r in t.reduction_requests
-            ),
+            # 終了した取引の未回答申請は回答できないため「申請中」にしない。
+            has_pending_reduction=t.status in _ACTIVE_TXN_STATUSES
+            and any(r.status == "pending" for r in t.reduction_requests),
             has_review=any(rv.reviewer_type == "user" for rv in t.reviews),
             unread_count=unread_map.get(t.id, 0),
             user_suspended=t.case.user_id in suspended_users,
@@ -294,8 +294,8 @@ async def _lock_txn_rows(session: AsyncSession, txn_id: uuid.UUID) -> None:
 
 async def _assert_party_before_lock(
     session: AsyncSession, txn_id: uuid.UUID, actor: Actor
-) -> None:
-    """認可（当事者性）の事前照会（軽量・ロック無し）。
+) -> str:
+    """認可（当事者性）の事前照会（軽量・ロック無し）。戻り値は ``_assert_party`` と同じ。
 
     _lock_txn_rows を認可判定より先に呼ぶと、無関係な第三者が他人の
     transaction_id を大量に送りつけるだけで正規の complete/cancel/confirm_schedule
@@ -322,11 +322,11 @@ async def _assert_party_before_lock(
     if actor.typ == "user":
         assert actor.user is not None
         if case_user_id == actor.user.id or actor.user.role == "admin":
-            return
+            return "user"
     else:
         assert actor.operator is not None
         if bid_operator_id == actor.operator.id:
-            return
+            return "operator"
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN, detail="この成約への権限がありません。"
     )
@@ -930,12 +930,13 @@ async def list_messages(
     # （L-4）。将来ページングを入れる場合、after は created_at の厳密な > 比較で、
     # 同じ DB トランザクション内で作られた行は created_at が同じになり得るため、
     # 件数で途中を切ると取りこぼす（(created_at, id) の複合カーソルが要る）。
-    txn = await _get_txn(session, transaction_id)
-    party = _assert_party(txn, actor)
+    # チャット画面は5秒ごとに呼ぶため、取引の全関連を読む _get_txn は使わず、
+    # 当事者の判定に要る列だけを読む（404 / 403 の応答は同じ）。
+    party = await _assert_party_before_lock(session, transaction_id, actor)
 
     stmt = (
         select(Message)
-        .where(Message.transaction_id == txn.id)
+        .where(Message.transaction_id == transaction_id)
         .order_by(Message.created_at.asc())
     )
     if after is not None:

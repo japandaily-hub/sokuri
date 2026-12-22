@@ -118,3 +118,73 @@ async def test_withdrawal_locks_own_cases_in_id_order_before_counting(
         i for i, sql in enumerate(statements) if "count(*)" in sql and "FROM transactions" in sql
     )
     assert lock < count
+
+
+# ──────────────── 終了した取引の「減額申請中」とチャットの軽い確認 ────────────────
+
+
+async def _confirm_today(client: AsyncClient, user: str, txn_id: str) -> None:
+    r = await client.post(
+        f"/api/v1/transactions/{txn_id}/schedule/confirm",
+        json={"visit_date": today_jst().isoformat(), "visit_time_slot": "時間指定なし"},
+        headers=_auth(user),
+    )
+    assert r.status_code == 200, r.text
+
+
+async def _reduce(client: AsyncClient, operator: str, txn_id: str):
+    return await client.post(
+        f"/api/v1/transactions/{txn_id}/reduction",
+        json={"requested_amount": 20000, "reason": "想定より荷物が多かったため"},
+        headers=_auth(operator),
+    )
+
+
+async def test_cancelled_transaction_has_no_pending_reduction_flag(
+    client: AsyncClient, db_session: AsyncSession
+):
+    _, user, operator, _ = await _parties(client, db_session)
+    _, txn_id = await _create_transaction(client, user, operator)
+    await _confirm_today(client, user, txn_id)
+    r = await _reduce(client, operator, txn_id)
+    assert r.status_code == 201, r.text
+
+    r = await client.get("/api/v1/transactions", headers=_auth(operator))
+    assert r.json()[0]["has_pending_reduction"] is True
+    r = await client.post(f"/api/v1/transactions/{txn_id}/cancel", headers=_auth(user))
+    assert r.status_code == 200, r.text
+    r = await client.get("/api/v1/transactions", headers=_auth(operator))
+    assert r.json()[0]["has_pending_reduction"] is False
+
+
+async def test_list_messages_reads_only_party_columns_and_keeps_authz(
+    client: AsyncClient, db_session: AsyncSession, db_engine
+):
+    admin, user, operator, _ = await _parties(client, db_session)
+    other_user = await _signup_user(client, "audit_other@example.com")
+    other_op, _ = await _verified_operator(client, admin, "audit_op2@example.com")
+    _, txn_id = await _create_transaction(client, user, operator)
+    url = f"/api/v1/transactions/{txn_id}/messages"
+    r = await client.post(url, json={"body": "よろしくお願いします"}, headers=_auth(user))
+    assert r.status_code == 201, r.text
+
+    statements: list[str] = []
+
+    def _capture(conn: Any, cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    event.listen(db_engine.sync_engine, "before_cursor_execute", _capture)
+    try:
+        r = await client.get(url, headers=_auth(operator))
+    finally:
+        event.remove(db_engine.sync_engine, "before_cursor_execute", _capture)
+    assert r.status_code == 200, r.text
+    assert [(m["body"], m["mine"]) for m in r.json()] == [("よろしくお願いします", False)]
+    # 認証 + 当事者の確認 + 本文の3文だけ。写真・入札・減額・口コミは読まない。
+    assert len(statements) == 3, statements
+
+    for token, status_code in ((user, 200), (admin, 200), (other_user, 403), (other_op, 403)):
+        r = await client.get(url, headers=_auth(token))
+        assert r.status_code == status_code, r.text
+    r = await client.get(f"/api/v1/transactions/{uuid.uuid4()}/messages", headers=_auth(user))
+    assert r.status_code == 404, r.text
