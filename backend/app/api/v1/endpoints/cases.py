@@ -306,8 +306,8 @@ async def _mark_case_analysis_failed(case_id: uuid.UUID, reason: str) -> None:
 async def _run_case_ai_analysis(case_id: uuid.UUID) -> None:
     """案件作成後の AI 解析を **DB セッションを持たずに** 実行し、結果を書き戻す。
 
-    リクエストスコープのセッション（``get_session``）はレスポンス送出時にクローズ
-    されるため、BackgroundTasks からは必ず ``get_background_session_factory()`` で
+    リクエストスコープのセッション（``get_session``）は応答を送る前に閉じられる
+    （app/api/db_release.py）ため、BackgroundTasks からは必ず ``get_background_session_factory()`` で
     別セッションを開く（r6 ADD-1）。さらに r7 H-1 対応として、解析（最長120秒の
     Gemini 呼び出し）の間は**接続を1本も借りない**よう3段に分割する:
 
@@ -632,8 +632,9 @@ async def create_case(
         user.email,
         str(case.id),
     )
-    # AI 解析は別セッション・別トランザクションで後追いする（本リクエストの
-    # コネクションは既に返却される）。
+    # AI 解析は別セッション・別トランザクションで後追いする。本リクエストの接続
+    # （直前の読み直しで取り直したもの）は、応答を送る前に api_router 共通の依存が返す
+    # （app/api/db_release.py）。
     background.add_task(_run_case_ai_analysis, case.id)
     return _to_case_out(case)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from app.api.db_release import release_db_connection_before_response
 from app.api.request_char_guard import reject_unsafe_request_chars
 
 # NOTE: albums_router は Phase 2 機能（一括査定アルバム永続化）。
@@ -34,7 +35,13 @@ from app.api.v1.endpoints.users import router as users_router
 # コピーしているため効かない。app/api/request_char_guard.py のモジュール docstring
 # に fastapi/routing.py を実読して確認した根拠を記載）。NUL・孤立サロゲート
 # （保存できない文字）を全ルート共通で 422 拒否する最外周の防御。
-api_router = APIRouter(dependencies=[Depends(reject_unsafe_request_chars)])
+# 2つ目は、応答を送る前（BackgroundTasks の前）に DB 接続を返す依存（app/api/db_release.py）。
+api_router = APIRouter(
+    dependencies=[
+        Depends(reject_unsafe_request_chars),
+        Depends(release_db_connection_before_response, scope="function"),
+    ]
+)
 # ── カタヅケ既存 ──────────────────────────────────────────────────
 api_router.include_router(analyze_router, tags=["Analyze"])
 # NOTE: 旧 AssetWise の査定 API（/estimate・/assessments/*）は 2026-09-27 に撤去した。
