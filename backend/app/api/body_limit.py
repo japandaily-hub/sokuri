@@ -10,11 +10,14 @@ Content-Length の申告だけでなく実際に受け取った量も数える�
 
 from __future__ import annotations
 
+import jwt
 from fastapi import status
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.http_errors import http_exception_factory
+from app.core.security import decode_access_token
 from app.services.storage import MAX_UPLOAD_BYTES
 
 #: 通常の JSON API の上限。最も大きい案件作成（写真キーと品物名の一覧）でも数十KB。
@@ -30,10 +33,28 @@ _BODY_TOO_LARGE = http_exception_factory(
 )
 
 
-def body_limit_for(path: str) -> int:
-    """パスごとの本文の上限（バイト）。"""
+def _has_valid_token(authorization: str) -> bool:
+    """Bearer トークンの署名と期限だけを確かめる（DB は見ない。認証そのものはルートが行う）。"""
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    try:
+        decode_access_token(token.strip())
+    except jwt.PyJWTError:
+        return False
+    return True
+
+
+def body_limit_for(path: str, authorization: str = "") -> int:
+    """パスごとの本文の上限（バイト）。
+
+    /analyze は本文モデルを持ち、認証より先に本文が全部読まれる。大きい本文は、
+    有効なトークンを持つ要求にだけ許す。
+    """
     if path == "/api/v1/analyze":
-        return ANALYZE_BODY_LIMIT
+        return ANALYZE_BODY_LIMIT if _has_valid_token(authorization) else DEFAULT_BODY_LIMIT
+    if path == "/api/v1/upload/presign":
+        return DEFAULT_BODY_LIMIT
     if path == "/api/v1/operator/license-image" or path.startswith("/api/v1/upload/"):
         return UPLOAD_BODY_LIMIT
     return DEFAULT_BODY_LIMIT
@@ -49,11 +70,12 @@ class BodyLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = body_limit_for(scope["path"])
-        for name, value in scope["headers"]:
-            if name == b"content-length" and value.isdigit() and int(value) > limit:
-                await JSONResponse({"detail": _DETAIL}, status_code=413)(scope, receive, send)
-                return
+        headers = Headers(scope=scope)
+        limit = body_limit_for(scope["path"], headers.get("authorization", ""))
+        declared = headers.get("content-length", "")
+        if declared.isdecimal() and int(declared) > limit:
+            await JSONResponse({"detail": _DETAIL}, status_code=413)(scope, receive, send)
+            return
 
         received = 0
 

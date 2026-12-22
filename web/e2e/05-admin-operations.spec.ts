@@ -84,10 +84,9 @@ test("運営が事前申込を承認して招待コードを受け取り、お�
   await expect
     .poll(
       async () => {
-        const stillListed = await page.getByRole("row").filter({ hasText: contactEmail }).count();
-        if (stillListed === 0) return "handled";
-        const text = await page.getByRole("row").filter({ hasText: contactEmail }).first().innerText();
-        return text.includes("対応済み") ? "handled" : "pending";
+        // 数えてから読むと、その間に行が消えて待ち続けることがあるため、1回で読む。
+        const [text] = await page.getByRole("row").filter({ hasText: contactEmail }).allInnerTexts();
+        return text === undefined || text.includes("対応済み") ? "handled" : "pending";
       },
       { timeout: 30_000 },
     )

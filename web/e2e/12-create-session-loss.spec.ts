@@ -111,6 +111,10 @@ test("別のアカウントでログインし直したら、写真も住所も�
 
   // 最初のアカウントに戻れば、続きから出品できる。
   await changed.getByRole("button", { name: "最初のアカウントでログインし直す" }).click();
+  await expect(page.locator("#create-relogin")).toBeVisible();
+  // 前の人の住居情報を、切り替わった人の下書きとして残さない。
+  const drafts = await page.evaluate(() => Object.keys(window.sessionStorage).filter((key) => key.startsWith("kdz:create-draft:")));
+  expect(drafts).toEqual([]);
   await reloginInNewTabAndSubmit(page);
 });
 

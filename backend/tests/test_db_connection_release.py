@@ -457,10 +457,11 @@ async def test_one_account_cannot_hold_all_upload_slots(client, monkeypatch):
     assert [r.status_code for r in await asyncio.gather(*slow)] == [204, 204]
 
 
+@pytest.mark.parametrize(("suspended", "expected"), [(False, 401), (True, 403)])
 async def test_uploads_are_refused_when_session_is_revoked_while_receiving(
-    client, pool_engine, monkeypatch
+    client, pool_engine, monkeypatch, suspended, expected
 ):
-    """本文の受信中に停止→解除（セッション失効）された人の写真・許可証は保存しない。"""
+    """本文の受信中に停止された人（解除済みなら失効扱い）の写真・許可証は保存しない。"""
     from datetime import datetime, timezone
 
     from sqlalchemy import update
@@ -481,21 +482,23 @@ async def test_uploads_are_refused_when_session_is_revoked_while_receiving(
         async def _body() -> AsyncIterator[bytes]:
             async with db_session_module.AsyncSessionLocal() as session:
                 await session.execute(
-                    update(model).values(sessions_revoked_at=datetime.now(timezone.utc))
+                    update(model).values(
+                        sessions_revoked_at=datetime.now(timezone.utc), is_suspended=suspended
+                    )
                 )
                 await session.commit()
             yield content
 
         return _body()
 
-    assert (await _put_photo(client, user, _revoking_body(User, _JPEG))).status_code == 401
+    assert (await _put_photo(client, user, _revoking_body(User, _JPEG))).status_code == expected
     multipart = (
         b'--kdzboundary\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n\r\n'
         + _JPEG
         + b"\r\n--kdzboundary--\r\n"
     )
     r = await _license(client, operator, _revoking_body(Operator, multipart))
-    assert r.status_code == 401, r.text
+    assert r.status_code == expected, r.text
     assert saved == []
 
 

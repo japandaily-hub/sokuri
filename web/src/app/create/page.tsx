@@ -110,7 +110,8 @@ export default function CreateCasePage() {
   // キーには利用者のハッシュを含める（共用端末で別の人の下書きを出さない。ログアウト時に消す。security L-5・L-6）。
   const { data: sessionData, status: sessionStatus, update: updateSession } = useSession();
   const draftIdentifier = sessionData?.user?.email ?? null;
-  const [draftKey, setDraftKey] = useState<string | null>(null);
+  // キーは、それを作った利用者と組で持つ（キーの計算は非同期で、切り替わりの途中は別の人のキーが残る）。
+  const [draftSlot, setDraftSlot] = useState<{ email: string | null; key: string } | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   // 復元は最初の1回だけ。再ログインで画面の入力を保存済みの下書きに巻き戻さない。
@@ -119,13 +120,18 @@ export default function CreateCasePage() {
   // 前の人の写真・住所を見せず、出品もさせない（共用端末）。描画のたびに判定し、一瞬も表示しない。
   const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
   const accountChanged = ownerEmail !== null && draftIdentifier !== null && ownerEmail !== draftIdentifier;
+  // 下書きを読み書きしてよいのは、入力の持ち主本人のキーだけ（別の人の下書きに住居情報を残さない）。
+  const draftKey =
+    draftSlot !== null && ownerEmail !== null && draftIdentifier === ownerEmail && draftSlot.email === ownerEmail
+      ? draftSlot.key
+      : null;
   useEffect(() => {
     if (sessionStatus === "loading") return;
     let cancelled = false;
     userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, draftIdentifier)
       .then((key) => {
         if (cancelled) return;
-        setDraftKey(key);
+        setDraftSlot(key === null ? null : { email: draftIdentifier, key });
         if (draftRestoredOnceRef.current || key === null) {
           setDraftReady(true);
           return;
@@ -136,7 +142,7 @@ export default function CreateCasePage() {
       .catch((hashError) => {
         if (cancelled) return;
         console.warn("[create] 下書きのキーを作れませんでした", hashError);
-        setDraftKey(null);
+        setDraftSlot(null);
         setDraftReady(true);
       });
     return () => {
@@ -163,7 +169,7 @@ export default function CreateCasePage() {
     setDraftReady(true);
   }
   useEffect(() => {
-    if (!draftReady || draftKey === null || accountChanged) return;
+    if (!draftReady || draftKey === null) return;
     try {
       const draft: CreateDraft = { purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator };
       if (isDefaultDraft(draft, DRAFT_DEFAULTS)) {
@@ -174,7 +180,7 @@ export default function CreateCasePage() {
     } catch (storageError) {
       console.warn("[create] 下書きを保存できませんでした", storageError);
     }
-  }, [draftReady, draftKey, accountChanged, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
+  }, [draftReady, draftKey, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
 
   // r10-review M5 是正: 403 を一律セッション切れ扱いすると account_suspended（利用停止）の
   // ケースが誤案内になるため、専用フラグで案内文を出し分ける。
@@ -758,7 +764,7 @@ export default function CreateCasePage() {
 
       <main id="main">
         <div className="flow-wrap">
-          {accountSuspended ? (
+          {accountSuspended && !contentHidden ? (
             <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
               <svg viewBox="0 0 24 24" style={{ width: 16, height: 16, fill: "none", stroke: "var(--danger)", strokeWidth: 2, strokeLinecap: "round", flexShrink: 0 }}>
                 <circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" />

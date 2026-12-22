@@ -445,9 +445,12 @@ async def recheck_user(session: AsyncSession, user: User) -> None:
     """認証の後（本文の受信中など）に退会・失効（401）・停止（403）していないかを確かめ直す。"""
     before = (user.sessions_revoked_at, user.password_changed_at)
     await session.refresh(user)
-    if user.deleted_at is not None or (user.sessions_revoked_at, user.password_changed_at) != before:
+    if user.deleted_at is not None:
         raise _CRED_EXC()
+    # 停止は失効の時刻も同時に動かすため、先に判定して停止の案内（403）を返す。
     assert_user_not_suspended(user)
+    if (user.sessions_revoked_at, user.password_changed_at) != before:
+        raise _CRED_EXC()
 
 
 async def relock_operator(session: AsyncSession, operator: Operator) -> None:
@@ -461,10 +464,10 @@ async def relock_operator(session: AsyncSession, operator: Operator) -> None:
     if await lock_operator_row(session, operator.id) is not None:
         raise _CRED_EXC()
     await session.refresh(operator)
-    # 認証の後に失効の時刻が動いた（停止・パスワード再設定）なら、このトークンは失効済み。
+    assert_operator_not_suspended(operator)
+    # 認証の後に失効の時刻が動いた（停止と解除・パスワード再設定）なら、このトークンは失効済み。
     if operator.sessions_revoked_at != sessions_revoked_at:
         raise _CRED_EXC()
-    assert_operator_not_suspended(operator)
 
 
 @dataclass
