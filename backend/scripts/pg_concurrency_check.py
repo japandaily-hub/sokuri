@@ -421,6 +421,18 @@ async def s3_reduction_triple(
     """(3) 減額申請の同時3連投 → pending は1件のみ（部分一意索引）。加えて逐次の上限2回も確認。"""
     for i in range(ROUNDS):
         txn_id, op_token = await new_transaction(c, admin_token, user_token, f"s3{i}")
+        # 減額申請は訪問日を迎えてから受け付けるため、当日（日本時間）で日程を確定しておく。
+        must(
+            await c.post(
+                f"{V1}/transactions/{txn_id}/schedule/confirm",
+                json={
+                    "visit_date": (datetime.now(timezone.utc) + timedelta(hours=9)).date().isoformat(),
+                    "visit_time_slot": "時間指定なし",
+                },
+                headers=auth(user_token),
+            ),
+            200,
+        )
 
         def reduce(n: int) -> Any:
             async def _call(cc: httpx.AsyncClient) -> httpx.Response:

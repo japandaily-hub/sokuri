@@ -36,6 +36,7 @@ from app.db.models.transaction import Cancellation, Transaction
 from app.db.models.user import User
 from app.db.session import get_session
 from app.services.visit_schedule import today_jst
+from tests.test_txn_state_integrity import _confirm_visit_today
 
 
 def create_test_app(session: AsyncSession) -> FastAPI:
@@ -333,6 +334,7 @@ async def test_reduction_request_limited_to_two_per_transaction(
     user_token, _ = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "r8op4@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     for attempt in range(2):
         r = await client.post(
@@ -373,6 +375,7 @@ async def test_reduction_pending_message_takes_precedence(
     user_token, _ = await _signup_user(client)
     op_token, _ = await _verified_operator(client, admin_token, "r8op5@example.com")
     _, txn_id = await _create_transaction(client, user_token, op_token)
+    await _confirm_visit_today(client, user_token, txn_id)
 
     r = await client.post(
         f"/api/v1/transactions/{txn_id}/reduction",

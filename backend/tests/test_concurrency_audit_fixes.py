@@ -188,3 +188,31 @@ async def test_list_messages_reads_only_party_columns_and_keeps_authz(
         assert r.status_code == status_code, r.text
     r = await client.get(f"/api/v1/transactions/{uuid.uuid4()}/messages", headers=_auth(user))
     assert r.status_code == 404, r.text
+
+
+# ──────────────── 減額申請の時期 ────────────────
+
+
+async def test_reduction_is_accepted_only_from_the_visit_date(
+    client: AsyncClient, db_session: AsyncSession
+):
+    _, user, operator, _ = await _parties(client, db_session)
+    _, txn_id = await _create_transaction(client, user, operator)
+
+    r = await _reduce(client, operator, txn_id)
+    assert r.status_code == 409, r.text
+    assert "訪問日" in r.json()["detail"]
+
+    await _confirm_today(client, user, txn_id)
+    txn = await db_session.get(Transaction, uuid.UUID(txn_id))
+    assert txn is not None
+    txn.visit_date = today_jst() + timedelta(days=1)
+    await db_session.commit()
+    r = await _reduce(client, operator, txn_id)
+    assert r.status_code == 409, r.text
+
+    # 日付を持たない確定済みの取引（旧データ）は止めない。
+    txn.visit_date = None
+    await db_session.commit()
+    r = await _reduce(client, operator, txn_id)
+    assert r.status_code == 201, r.text

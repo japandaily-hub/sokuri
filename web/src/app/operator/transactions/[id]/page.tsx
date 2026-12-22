@@ -210,6 +210,8 @@ export default function OperatorTransactionPage() {
   // （409/429 は completionError に出す）。
   const todayIso = toIsoDateString(new Date());
   const visitNotYetArrived = txn.status === "visiting" && txn.visit_date != null && txn.visit_date > todayIso;
+  // 減額申請は訪問日を迎えてから（利用規約 第5条。backend の 409 と同じ条件）。
+  const reductionNotYetNote = txn.status === "pending" ? "減額申請は、訪問日程が確定し、訪問日を迎えてから行えます。" : visitNotYetArrived ? `減額申請は訪問日（${formatMonthDay(txn.visit_date!)}）以降に行えます。` : null;
   const completionCount = txn.completion_request_count;
   const completionLimit = txn.completion_request_limit;
   const completionAvailableAt = txn.completion_request_available_at;
@@ -430,7 +432,8 @@ export default function OperatorTransactionPage() {
               </ul>
             )}
 
-            {active && !pendingReduction && reductionRemaining !== 0 ? (
+            {active && !pendingReduction && reductionNotYetNote ? <p style={{ fontSize: 15, color: "var(--body-soft)", marginTop: 8, lineHeight: 1.8 }}>{reductionNotYetNote}</p> : null}
+            {active && !pendingReduction && !reductionNotYetNote && reductionRemaining !== 0 ? (
               <form onSubmit={openReductionModal} style={{ marginTop: txn.reduction_requests.length > 0 ? 18 : 4 }}>
                 <p style={{ fontSize: 15, color: "var(--body-soft)", marginBottom: 14, lineHeight: 1.8 }}>
                   現地確認の結果、物量・状態が想定と異なる場合のみ申請してください。現在の金額:{" "}
