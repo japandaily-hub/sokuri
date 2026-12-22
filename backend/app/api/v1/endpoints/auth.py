@@ -38,6 +38,7 @@ from app.core.security import (
     create_access_token,
     decode_access_token,
     hash_password_async,
+    limit_logins_in_progress,
     verify_password_async,
 )
 from app.db.models.invite import Invite
@@ -384,12 +385,13 @@ async def user_login(
     # peek を通り、上限を超えて照合できる＝セキュリティレビュー M-3）。枠の中の await は
     # 照合だけで、SCRYPT_SLOT を先に取るため予約が別の照合の判定に数えられることはない。
     # 不在・パスワード未設定でも scrypt を同じく1回回す（応答時間で登録の有無を見せない）。
-    async with SCRYPT_SLOT:
-        with ctx.password_attempt(rl_account_key) as attempt:
-            if not await verify_password_async(body.password, stored_hash) or user is None:
-                attempt.record_failure()
-                raise _LOGIN_FAILED()
-            attempt.record_success()
+    with limit_logins_in_progress(rl_account_key):
+        async with SCRYPT_SLOT:
+            with ctx.password_attempt(rl_account_key) as attempt:
+                if not await verify_password_async(body.password, stored_hash) or user is None:
+                    attempt.record_failure()
+                    raise _LOGIN_FAILED()
+                attempt.record_success()
     # 順番待ちの間にパスワードの変更・再設定・退会があれば、古いハッシュでの一致を認めない
     # （認めると、変更時刻より後に発行されたトークンになり失効の判定に掛からない）。
     await session.refresh(user)
@@ -566,15 +568,16 @@ async def operator_login(
     await session.commit()
     stored_hash = operator.password_hash if operator is not None else None
     # 照合の枠・順番待ち・不在時の扱いは user_login と同じ。
-    async with SCRYPT_SLOT:
-        with ctx.password_attempt(rl_account_key) as attempt:
-            if not await verify_password_async(body.password, stored_hash) or operator is None:
-                attempt.record_failure()
-                raise _LOGIN_FAILED()
-            # パスワード照合の成功をレート制限上の「成功」境界とする（アカウント軸をリセット）。
-            # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
-            # リセット後に判定する。
-            attempt.record_success()
+    with limit_logins_in_progress(rl_account_key):
+        async with SCRYPT_SLOT:
+            with ctx.password_attempt(rl_account_key) as attempt:
+                if not await verify_password_async(body.password, stored_hash) or operator is None:
+                    attempt.record_failure()
+                    raise _LOGIN_FAILED()
+                # パスワード照合の成功をレート制限上の「成功」境界とする（アカウント軸をリセット）。
+                # 停止判定はレート制限（総当たり対策）とは別関心のビジネスルールのため、
+                # リセット後に判定する。
+                attempt.record_success()
     # 順番待ちの間の変更・退会を反映する（user_login と同じ）。
     await session.refresh(operator)
     if operator.password_hash != stored_hash or operator.deleted_at is not None:

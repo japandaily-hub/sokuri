@@ -115,8 +115,10 @@ export default function CreateCasePage() {
   const [draftRestored, setDraftRestored] = useState(false);
   // 復元は最初の1回だけ。再ログインで画面の入力を保存済みの下書きに巻き戻さない。
   const draftRestoredOnceRef = useRef(false);
-  // 最初とは別のアカウントに切り替わり、続けるかどうかをまだ選んでいない（共用端末で前の人の内容を渡さない）。
-  const [accountChanged, setAccountChanged] = useState(false);
+  // この画面の入力の持ち主（最初にログインを確認できたアカウント）。別のアカウントに切り替わっている間は、
+  // 前の人の写真・住所を見せず、出品もさせない（共用端末）。描画のたびに判定し、一瞬も表示しない。
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+  const accountChanged = ownerEmail !== null && draftIdentifier !== null && ownerEmail !== draftIdentifier;
   useEffect(() => {
     if (sessionStatus === "loading") return;
     let cancelled = false;
@@ -491,9 +493,11 @@ export default function CreateCasePage() {
   const [keepOnPage, setKeepOnPage] = useState(false);
   const needsRelogin = authAction === "relogin" || (authAction === "redirect" && keepOnPage);
   // 案内はページの上部にある。下の送信ボタンを見ていても気付けるようにする。
-  // 本人か確かめられるまで、写真と番地は隠す（入力自体は残す）。
+  // 持ち主か確かめられるまで、入力部分を画面から外す（入力自体は state に残る）。
   const contentHidden = needsRelogin || accountChanged;
+  const contentHiddenRef = useRef(contentHidden);
   useEffect(() => {
+    contentHiddenRef.current = contentHidden;
     if (contentHidden) window.scrollTo({ top: 0 });
   }, [contentHidden]);
   useEffect(() => {
@@ -526,21 +530,10 @@ export default function CreateCasePage() {
     };
   }, [needsRelogin]);
 
-  // ログインし直したら古い案内を消す。別のアカウントなら、前のアカウントで送った写真は送り直す。
-  const ownerEmailRef = useRef<string | null>(null);
-  const lastEmailRef = useRef<string | null>(null);
   useEffect(() => {
-    if (authAction !== "ok" || !draftIdentifier) return;
-    ownerEmailRef.current ??= draftIdentifier;
-    setAccountChanged(ownerEmailRef.current !== draftIdentifier);
-    if (lastEmailRef.current !== null && lastEmailRef.current !== draftIdentifier) {
-      setItems((prev) =>
-        prev.map((it) => ({ ...it, photos: it.photos.map((p) => ({ ...p, uploadedKey: undefined })) })),
-      );
-      setLoosePhotos((prev) => prev.map((p) => ({ ...p, uploadedKey: undefined })));
-    }
-    lastEmailRef.current = draftIdentifier;
+    if (authAction === "ok" && draftIdentifier) setOwnerEmail((current) => current ?? draftIdentifier);
   }, [authAction, draftIdentifier]);
+  // ログインし直したら古い案内を消す。
   useEffect(() => {
     if (rejectedToken !== null && token && token !== rejectedToken) {
       setRejectedToken(null);
@@ -548,14 +541,20 @@ export default function CreateCasePage() {
     }
   }, [token, rejectedToken]);
 
-  /** 別のアカウントのまま、この内容で出品を続ける。 */
-  function continueWithCurrentAccount() {
-    ownerEmailRef.current = draftIdentifier;
-    setAccountChanged(false);
+  /** いまのアカウントからログアウトし、元のアカウントでのログインを案内する。 */
+  async function switchBackToOwner() {
+    clearAllUserLocalState();
+    await signOut({ redirect: false });
   }
   /** 前のアカウントの入力を捨てて離れる（写真・入力はこの画面のメモリにしか無い）。 */
-  function discardPreviousInput() {
+  async function discardPreviousInput() {
     allowLeaveRef.current = true;
+    try {
+      const previousKey = await userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, ownerEmail);
+      if (previousKey !== null) window.sessionStorage.removeItem(previousKey);
+    } catch (storageError) {
+      console.warn("[create] 前のアカウントの下書きを消せませんでした", storageError);
+    }
     router.push("/mypage");
   }
 
@@ -578,6 +577,14 @@ export default function CreateCasePage() {
     }
   }
 
+  /** 送信の途中でログインが切れた・切り替わったら止める（始めた時のトークンで送り続けない）。 */
+  function stopIfHidden(): boolean {
+    if (!contentHiddenRef.current) return false;
+    setSubmitting(false);
+    setProgress("");
+    return true;
+  }
+
   async function submit() {
     if (!token || contentHidden) return;
     setSubmitting(true);
@@ -596,6 +603,7 @@ export default function CreateCasePage() {
           const photo = item.photos[j];
           setProgress(`品物 ${i + 1}/${items.length} の写真をアップロード中… (${j + 1}/${item.photos.length})`);
           let key = photo.uploadedKey;
+          if (stopIfHidden()) return;
           if (!key) {
             // r10 M9: 401/403 で signOut・画面遷移されると撮影済み写真・入力内容が失われるため、
             // ここでは自動後始末を止め、下の catch で画面内メッセージのみ表示する。
@@ -619,6 +627,7 @@ export default function CreateCasePage() {
         const photo = loosePhotos[i];
         setProgress(`まとめ撮影の写真をアップロード中… (${i + 1}/${loosePhotos.length})`);
         let key = photo.uploadedKey;
+        if (stopIfHidden()) return;
         if (!key) {
           const presign = await uploadCasePhoto(photo.file, token, { skipAuthRedirect: true });
           key = presign.storage_key;
@@ -627,6 +636,7 @@ export default function CreateCasePage() {
         loosePayloads.push({ storage_key: key, sort_order: i });
       }
 
+      if (stopIfHidden()) return;
       submitPhase = "submit";
       setProgress("送信しています…");
       const casePayload = {
@@ -659,6 +669,8 @@ export default function CreateCasePage() {
         createTimeoutSignal(60_000),
         { skipAuthRedirect: true },
       );
+      // 送信中にログインが切り替わっていたら移動しない（冪等キーは残し、戻って送り直しても重複させない）。
+      if (stopIfHidden()) return;
       // 送信成功後は次回の送信（別案件の新規作成）に備えてキーを破棄する。
       idempotencyKeyRef.current = null;
       lastSubmitSignatureRef.current = null;
@@ -683,6 +695,8 @@ export default function CreateCasePage() {
         err instanceof KdzApiError && err.status === 403 && err.code === "account_suspended";
       const isSessionExpired =
         !isSuspended && err instanceof KdzApiError && (err.status === 401 || err.status === 403);
+      // 混雑・送信の時間切れは写真の形式の問題ではないため、サーバーの案内をそのまま出す。
+      const isUploadBusy = err instanceof KdzApiError && [408, 429, 503].includes(err.status);
       setAccountSuspended(isSuspended);
       // 401 だけを「ログインし直しが必要」にする（403 は送り直せる状態のままにする）。
       if (err instanceof KdzApiError && err.status === 401) {
@@ -696,6 +710,8 @@ export default function CreateCasePage() {
             ? "送信に時間がかかっています。しばらくしてからマイページをご確認ください。同じ内容で再送信しても重複登録されません"
             : isSessionExpired
               ? "ログインの有効期限が切れたため、送信できませんでした。出品はまだ完了していません。"
+              : submitPhase === "upload" && isUploadBusy
+                ? `${err.message} 入力内容と選んだ写真はこの画面に残っています。出品はまだ完了していません。`
               : submitPhase === "upload"
                 ? "写真の送信に失敗しました。入力内容と選んだ写真はこの画面に残っています。通信状況をご確認のうえ、もう一度お試しください。繰り返し失敗する場合は、写真が JPEG・PNG・WebP 形式か、1枚のサイズが大きすぎないかをご確認ください。出品はまだ完了していません。"
                 : toDisplayMessage(err, "送信に失敗しました。通信状況をご確認のうえ、もう一度お試しください。"),
@@ -719,7 +735,7 @@ export default function CreateCasePage() {
   const looseVisible = showLooseSection || loosePhotos.length > 0;
 
   return (
-    <div className={`create-page flow-bg${contentHidden ? " content-hidden" : ""}`}>
+    <div className="create-page flow-bg">
       {/* flow-header */}
       <div className="flow-header">
         <div className="flow-header-inner">
@@ -765,7 +781,7 @@ export default function CreateCasePage() {
                       ? "業者アカウントに切り替わっています。"
                       : "ログインが切れました。"}
                   </strong>
-                  写真と入力内容はこの画面に残っています（ログインを確認できるまで、写真と番地は隠しています）。このタブは閉じたり再読み込みしたりしないでください。
+                  入力内容と写真{totalPhotoCount}枚はこの画面に残っていて、ログインし直すと元どおり表示されます。このタブは閉じたり再読み込みしたりしないでください。
                 </p>
                 <ol>
                   <li>「新しいタブでログインする」を押す（業者アカウントの表示が出たら、サインアウトする）</li>
@@ -797,19 +813,20 @@ export default function CreateCasePage() {
               <div>
                 <p>
                   <strong>最初とは別のアカウント（{maskEmail(draftIdentifier ?? "")}）でログインしています。</strong>
-                  続けると、撮った写真と入力内容は、このアカウントの出品になります（選ぶまで、写真と番地は隠しています）。
+                  この画面には、最初のアカウントで入れた写真と住所が残っているため、表示していません。続けるときは、最初のアカウントでログインし直してください。
                 </p>
                 <div className="relogin-actions">
-                  <button type="button" className="btn btn-primary" onClick={continueWithCurrentAccount}>
-                    このアカウントで続ける
+                  <button type="button" className="btn btn-primary" onClick={() => void switchBackToOwner()}>
+                    最初のアカウントでログインし直す
                   </button>
-                  <button type="button" className="btn btn-ghost" onClick={discardPreviousInput}>
+                  <button type="button" className="btn btn-ghost" onClick={() => void discardPreviousInput()}>
                     写真と入力を破棄する
                   </button>
                 </div>
               </div>
             </div>
           ) : null}
+          {contentHidden ? null : (<>
           {preparing ? (
             <div className="hint-banner" role="status">
               <span className="spinning" aria-hidden="true">↻</span>
@@ -1107,7 +1124,7 @@ export default function CreateCasePage() {
                 </div>
                 <div className="field">
                   <label htmlFor="create-address">番地・建物名・部屋番号<span className="opt">任意・業者決定後に開示</span></label>
-                  <input id="create-address" type="text" maxLength={200} value={contentHidden ? "" : addressDetail} disabled={contentHidden} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
+                  <input id="create-address" type="text" maxLength={200} value={addressDetail} onChange={(e) => setAddressDetail(e.target.value)} placeholder="桜丘1-2-3 メゾン桜 101号室" />
                 </div>
                 <div className="field-row">
                   <div className="field">
@@ -1157,7 +1174,7 @@ export default function CreateCasePage() {
                   ],
                   ["利用目的", purpose],
                   ["エリア", `${prefecture} ${city}`],
-                  ["番地・建物名・部屋番号", contentHidden && addressDetail ? "（非表示）" : addressDetail || "（未入力・任意）"],
+                  ["番地・建物名・部屋番号", addressDetail || "（未入力・任意）"],
                   ["住居", `${housingType} / ${floorPlan}`],
                   ["階数", floorNumber ? `${floorNumber}階` : "（未入力）"],
                   ["エレベーター", hasElevator ? "あり" : "（チェックなし）"],
@@ -1202,10 +1219,12 @@ export default function CreateCasePage() {
               )}
             </div>
           )}
+          </>)}
         </div>
       </main>
 
       {/* flow-footer */}
+      {contentHidden ? null : (
       <div className="flow-footer">
         <div className="inner">
           {step === 0 && mode.kind === "shoot" ? (
@@ -1254,7 +1273,7 @@ export default function CreateCasePage() {
                   </button>
                 )
               ) : (
-                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting || contentHidden} aria-describedby={needsRelogin ? "create-relogin" : accountChanged ? "create-account-changed" : undefined}>
+                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting}>
                   {submitting ? (
                     <><span className="spinning">↻</span> {progress || "送信中…"}</>
                   ) : (
@@ -1266,6 +1285,7 @@ export default function CreateCasePage() {
           )}
         </div>
       </div>
+      )}
 
       {/* 離脱確認モーダル（ブラウザバック検知時。beforeunload はブラウザ標準ダイアログに委ねる） */}
       {leaveConfirmOpen && (

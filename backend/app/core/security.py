@@ -11,6 +11,8 @@ import hmac
 import logging
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -47,8 +49,12 @@ class _ScryptSlot:
     def __init__(self) -> None:
         self._lock = anyio.Lock()
 
+    @property
+    def waiting(self) -> int:
+        return self._lock.statistics().tasks_waiting
+
     async def __aenter__(self) -> None:
-        if self._lock.statistics().tasks_waiting >= _SCRYPT_MAX_WAITERS:
+        if self.waiting >= _SCRYPT_MAX_WAITERS:
             raise _SCRYPT_BUSY()
         await self._lock.acquire()
 
@@ -62,6 +68,31 @@ _SCRYPT_BUSY = http_exception_factory(
     headers={"Retry-After": "5"},
 )
 SCRYPT_SLOT = _ScryptSlot()
+
+# 待ち行列が半分埋まったら、1つのアカウントが同時に持てるログインの照合（待ちを含む）を絞り、
+# 残り半分をほかの人に空けておく。正しいパスワードのログインは回数制限に数えないため、これが
+# 無いと1人の連打で行列が埋まり、全員が 503 になる。空いている間は絞らない。
+# IP では区切らない（Vercel 経由のログインは多くの利用者が同じ IP に見える）。
+_CROWDED_WAITERS = 15
+_MAX_LOGINS_PER_ACCOUNT_WHEN_CROWDED = 3
+_logins_in_progress: dict[str, int] = {}
+
+
+@contextmanager
+def limit_logins_in_progress(account_key: str) -> Iterator[None]:
+    """混んでいる間だけ、同じアカウントの同時ログインを絞る。超えたら 503（``SCRYPT_SLOT`` より先に使う）。"""
+    count = _logins_in_progress.get(account_key, 0)
+    if count >= _MAX_LOGINS_PER_ACCOUNT_WHEN_CROWDED and SCRYPT_SLOT.waiting >= _CROWDED_WAITERS:
+        raise _SCRYPT_BUSY()
+    _logins_in_progress[account_key] = count + 1
+    try:
+        yield
+    finally:
+        remaining = _logins_in_progress[account_key] - 1
+        if remaining:
+            _logins_in_progress[account_key] = remaining
+        else:
+            del _logins_in_progress[account_key]
 
 TokenType = Literal["user", "operator"]
 

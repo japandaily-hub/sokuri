@@ -106,7 +106,7 @@
 
 ## 診断トークン（DIAG_TOKEN）
 - **設定**: `python -c "import secrets; print(secrets.token_urlsafe(48))"` で作った値を Render の Environment に `DIAG_TOKEN` として追加し、再デプロイする。値はリポジトリ・チャット・Issue に書かない。
-- **渡し方**: `X-Diag-Token` ヘッダ（`?token=` も受けるが、URL は経路上のログに残りうるので使わない）。
+- **渡し方**: `X-Diag-Token` ヘッダだけ（URL は経路上のログに残りうるため、`?token=` は受け付けない）。
 - **未設定でも動くもの**: 起動・`/health`・`/readyz` の判定（200/503）・外形監視・Ops cron。
 - **未設定だと使えないもの**: `/api/v1/_diag/client-ip`（404。`TRUSTED_PROXY_HOPS` の実測ができない）と、`/readyz` の `migration_log_tail`。
 - **マイグレーション失敗の切り分け**: `/readyz` が 503 のとき、トークン無しでも `migration_error_summary`（`error_types`＝例外の型、`last_running_revision`＝最後に実行を始めたリビジョン、`hints`＝`unknown_revision` は DB がコードより新しい）が返る。全文は Render のログ（`[start.sh]` 付近）か、`curl -H "X-Diag-Token: $DIAG_TOKEN" https://<backend>/readyz` の `migration_log_tail`。

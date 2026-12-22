@@ -445,6 +445,23 @@ async def select_bid(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="この入札は選択できません。"
         )
+    # 退会済み（deleted_at 非null）業者も選択不可（r8-review H-1）。
+    # ここは退会（operator_profile.delete_my_operator_account）との**直列化点**
+    # でもある: Operator行を FOR UPDATE で掴んでから ``deleted_at`` を同一
+    # トランザクション内で再読込する。退会側が先にこの行を掴んでいれば本文の
+    # ロック取得がブロックされ、解放後に読む値は必ずコミット済みになる（＝退会
+    # commit 後の落札は必ず409）。逆順なら退会側が本成約を検出して409になる。
+    # ロック順序は Case（上の lock_case_row）→ Operator。退会側はCase行を掴まない
+    # ため循環は生じない。identity map 上の ``target.operator`` は共有セッションの
+    # テストハーネスで陳腐化しうるため、判定には必ずこの再読込値を使う。
+    operator_deleted_at = await lock_operator_row(session, target.operator_id)
+    if operator_deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この業者は退会済みのため選択できません。運営にお問い合わせください。",
+        )
+    # 停止・承認取り消しも、業者行のロック後に読み直した値で判定する（ロック待ちの間に変わりうる）。
+    await session.refresh(target.operator)
     # 入札後に運営が業者を停止した場合、その入札を選択すると「成立直後から
     # 業者側の全操作が403（deps.assert_operator_not_suspended）になる成約」が
     # 生まれ、依頼者は他の入札を捨てた上で詰む。ロック取得後（＝停止操作との
@@ -463,21 +480,6 @@ async def select_bid(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="この業者は現在選択できません。運営にお問い合わせください。",
-        )
-    # 退会済み（deleted_at 非null）業者も選択不可（r8-review H-1）。
-    # ここは退会（operator_profile.delete_my_operator_account）との**直列化点**
-    # でもある: Operator行を FOR UPDATE で掴んでから ``deleted_at`` を同一
-    # トランザクション内で再読込する。退会側が先にこの行を掴んでいれば本文の
-    # ロック取得がブロックされ、解放後に読む値は必ずコミット済みになる（＝退会
-    # commit 後の落札は必ず409）。逆順なら退会側が本成約を検出して409になる。
-    # ロック順序は Case（上の lock_case_row）→ Operator。退会側はCase行を掴まない
-    # ため循環は生じない。identity map 上の ``target.operator`` は共有セッションの
-    # テストハーネスで陳腐化しうるため、判定には必ずこの再読込値を使う。
-    operator_deleted_at = await lock_operator_row(session, target.operator_id)
-    if operator_deleted_at is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="この業者は退会済みのため選択できません。運営にお問い合わせください。",
         )
 
     # 条件付きUPDATE（status=pendingであることをWHERE句で再検証してから更新）。

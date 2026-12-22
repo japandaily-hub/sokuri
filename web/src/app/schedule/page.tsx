@@ -25,6 +25,7 @@ import {
   jstTodayIso,
   latestProposalId,
   parseScheduleProposalMeta,
+  shiftCalendarMonth,
   type VisitTimeSlotValue,
 } from "@/lib/visit-slots";
 
@@ -181,9 +182,9 @@ function SchedulePageInner() {
 
   // 更新関数の中から別の state を更新しない（関数が2回呼ばれると年が2つ進む）。
   function shiftMonth(delta: number) {
-    const target = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(target.getFullYear());
-    setViewMonth(target.getMonth());
+    const target = shiftCalendarMonth(viewYear, viewMonth, delta);
+    setViewYear(target.year);
+    setViewMonth(target.month);
   }
   function gotoPrevMonth() {
     shiftMonth(-1);

@@ -42,7 +42,7 @@ import {
   toDisplayMessage,
   type TransactionDetail,
 } from "@/lib/katadzuke-api";
-import { toIsoDateString } from "@/lib/visit-slots";
+import { jstTodayIso } from "@/lib/visit-slots";
 import { meaningfulCaseSummary } from "@/lib/case-detail-view";
 import { ReviewComposer } from "@/components/kdz/ReviewComposer";
 import { validateReductionInput } from "@/lib/reduction-input";
@@ -215,7 +215,7 @@ export default function OperatorTransactionPage() {
   // 追加フィールドを返さない旧APIには count/limit/available_at が undefined のまま届き、
   // その場合は下記の判定をすべてスキップしてボタンを押せる状態のままにする
   // （409/429 は completionError に出す）。
-  const todayIso = toIsoDateString(new Date());
+  const todayIso = jstTodayIso();
   const visitNotYetArrived = txn.status === "visiting" && txn.visit_date != null && txn.visit_date > todayIso;
   // 減額申請は訪問日を迎えてから（利用規約 第5条。backend の 409 と同じ条件）。
   const reductionNotYetNote = txn.status === "pending" ? "減額申請は、訪問日程が確定し、訪問日を迎えてから行えます。" : visitNotYetArrived ? `減額申請は訪問日（${formatMonthDay(txn.visit_date!)}）以降に行えます。` : null;

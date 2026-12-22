@@ -33,6 +33,7 @@ import {
   jstTodayIso,
   latestProposalId,
   parseScheduleConfirmedMeta,
+  shiftCalendarMonth,
   parseScheduleProposalMeta,
   timeLabel,
   toIsoDateString,
@@ -415,4 +416,10 @@ describe("parseScheduleConfirmedMeta", () => {
       assert.deepEqual(parseScheduleConfirmedMeta(meta), { version: "unknown" }, JSON.stringify(meta));
     }
   });
+});
+
+it("shiftCalendarMonth: 年をまたいでも年は1つだけ動く", () => {
+  assert.deepEqual(shiftCalendarMonth(2026, 11, 1), { year: 2027, month: 0 });
+  assert.deepEqual(shiftCalendarMonth(2027, 0, -1), { year: 2026, month: 11 });
+  assert.deepEqual(shiftCalendarMonth(2026, 5, 1), { year: 2026, month: 6 });
 });

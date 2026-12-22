@@ -138,7 +138,7 @@ class Settings(BaseSettings):
     # /auth/line/exchange でアクセストークンの発行元チャネルを検証（audience 検証）するために使用する。
     # 未設定時は LINE ログイン機能自体を未構成とみなし 503 を返す（セキュリティ上、検証をスキップしない）。
     line_client_id: str = ""
-    # 診断情報の閲覧トークン（X-Diag-Token ヘッダ推奨・?token= も可）。対象は
+    # 診断情報の閲覧トークン（X-Diag-Token ヘッダで渡す）。対象は
     # /readyz のマイグレーション失敗ログ末尾と /api/v1/_diag/client-ip。
     # 未設定なら誰にも見せない（_diag は 404、/readyz は例外の型などの要約だけを返す）。
     diag_token: str = ""

@@ -352,3 +352,187 @@ async def test_add_item_photo_checks_storage_without_connection_and_after_authz(
     r = await client.post(url, json=body, headers=_auth(owner))
     assert r.status_code == 201, r.text
     assert seen == [0]
+
+
+# ──────────────── 書き忘れ・枠の漏れ・独り占め・失効（2026-12-22 レビュー指摘） ────────────────
+
+
+async def test_release_dependency_discards_flushed_and_core_writes(db_session, caplog):
+    """flush 済みの変更や ``execute(insert(...))`` も、commit していなければ保存しない。"""
+    from sqlalchemy import func, insert, select
+
+    from app.api.db_release import release_db_connection_before_response
+
+    async def _flush() -> None:
+        db_session.add(User(email="flushed@example.com"))
+        await db_session.flush()
+
+    async def _core() -> None:
+        await db_session.execute(insert(User).values(id=uuid.uuid4(), email="core@example.com"))
+
+    for write in (_flush, _core):
+        caplog.clear()
+        dependency = release_db_connection_before_response(db_session)
+        await anext(dependency)
+        await write()
+        with pytest.raises(StopAsyncIteration):
+            await anext(dependency)
+        assert await db_session.scalar(select(func.count()).select_from(User)) == 0
+        assert "commit されていない書き込み" in caplog.text
+        await db_session.rollback()
+
+
+async def _put_photo(client: AsyncClient, token: str, content: Any = _JPEG):
+    return await client.put(
+        f"/api/v1/upload/{uuid.uuid4().hex}.jpg", content=content, headers=_auth(token)
+    )
+
+
+async def _license(client: AsyncClient, token: str, body: Any):
+    return await client.post(
+        "/api/v1/operator/license-image",
+        content=body,
+        headers={**_auth(token), "Content-Type": "multipart/form-data; boundary=kdzboundary"},
+    )
+
+
+async def test_upload_slot_is_returned_after_failure_and_timeout(client, monkeypatch):
+    """失敗（415）・受信の時間切れ（408）のあとも枠が戻り、次の人が送れる。"""
+    import asyncio
+
+    from app.api.v1.endpoints import case_photos, operator_license
+    from app.services import storage, upload_slots
+
+    async def _save(*_args: Any) -> None:
+        return None
+
+    async def _stalled() -> AsyncIterator[bytes]:
+        yield b"--kdzboundary\r\n"
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(storage, "save_bytes", _save)
+    monkeypatch.setattr(upload_slots, "_semaphore", asyncio.Semaphore(1))
+    monkeypatch.setattr(upload_slots, "UPLOAD_SLOT_WAIT_SEC", 0.5)
+    user = await _signup_user(client)
+    operator, _ = await _signup_operator(client)
+
+    assert (await _put_photo(client, user, b"not an image")).status_code == 415
+    with monkeypatch.context() as short:
+        short.setattr(case_photos, "UPLOAD_RECEIVE_DEADLINE_SEC", 0.05)
+        short.setattr(operator_license, "UPLOAD_RECEIVE_DEADLINE_SEC", 0.05)
+        assert (await _put_photo(client, user, _stalled())).status_code == 408
+        assert (await _license(client, operator, _stalled())).status_code == 408
+    r = await _put_photo(client, user)
+    assert r.status_code == 204, r.text
+    assert upload_slots._uploads_in_progress == {}
+
+
+async def test_one_account_cannot_hold_all_upload_slots(client, monkeypatch):
+    import asyncio
+
+    from app.services import storage, upload_slots
+
+    async def _save(*_args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(storage, "save_bytes", _save)
+    monkeypatch.setattr(upload_slots, "_semaphore", None)
+    slow_user = await _signup_user(client)
+    other = await _signup_user(client)
+    release = asyncio.Event()
+    started = 0
+
+    async def _slow() -> AsyncIterator[bytes]:
+        nonlocal started
+        started += 1
+        await release.wait()
+        yield _JPEG
+
+    slow = [asyncio.create_task(_put_photo(client, slow_user, _slow())) for _ in range(2)]
+    while started < 2:
+        await asyncio.sleep(0.01)
+    assert (await _put_photo(client, slow_user)).status_code == 429
+    assert (await _put_photo(client, other)).status_code == 204
+    release.set()
+    assert [r.status_code for r in await asyncio.gather(*slow)] == [204, 204]
+
+
+async def test_uploads_are_refused_when_session_is_revoked_while_receiving(
+    client, pool_engine, monkeypatch
+):
+    """本文の受信中に停止→解除（セッション失効）された人の写真・許可証は保存しない。"""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import update
+
+    from app.db import session as db_session_module
+    from app.services import storage
+
+    saved: list[Any] = []
+
+    async def _save(*args: Any) -> None:
+        saved.append(args)
+
+    monkeypatch.setattr(storage, "save_bytes", _save)
+    user = await _signup_user(client)
+    operator, _ = await _signup_operator(client)
+
+    def _revoking_body(model: Any, content: bytes):
+        async def _body() -> AsyncIterator[bytes]:
+            async with db_session_module.AsyncSessionLocal() as session:
+                await session.execute(
+                    update(model).values(sessions_revoked_at=datetime.now(timezone.utc))
+                )
+                await session.commit()
+            yield content
+
+        return _body()
+
+    assert (await _put_photo(client, user, _revoking_body(User, _JPEG))).status_code == 401
+    multipart = (
+        b'--kdzboundary\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n\r\n'
+        + _JPEG
+        + b"\r\n--kdzboundary--\r\n"
+    )
+    r = await _license(client, operator, _revoking_body(Operator, multipart))
+    assert r.status_code == 401, r.text
+    assert saved == []
+
+
+async def test_serving_and_deleting_photo_hold_no_connection(client, pool_engine, monkeypatch):
+    """業者トークン付きの配信と、写真の削除も、保存先を待つ間は接続を持たない。"""
+    from app.services import storage
+
+    seen: list[int] = []
+
+    async def _read(_key: str) -> storage.StoredObject:
+        seen.append(pool_engine.pool.checkedout())
+        return storage.StoredObject(_JPEG, "image/jpeg")
+
+    async def _delete(_key: str) -> None:
+        seen.append(pool_engine.pool.checkedout())
+
+    monkeypatch.setattr(storage, "read_bytes", _read)
+    monkeypatch.setattr(storage, "delete_bytes", _delete)
+    operator, _ = await _signup_operator(client)
+    r = await client.get(f"/api/v1/files/{uuid.uuid4().hex}.jpg", headers=_auth(operator))
+    assert r.status_code == 200, r.text
+    assert seen == [0]
+
+    owner = await _signup_user(client)
+    photos = [{"storage_key": f"{uuid.uuid4().hex}.jpg"} for _ in range(2)]
+    r = await client.post(
+        "/api/v1/cases",
+        json={**_case_payload(), "items": [{"name": "冷蔵庫", "photos": photos}]},
+        headers=_auth(owner),
+    )
+    assert r.status_code == 201, r.text
+    case = r.json()
+    item = case["items"][0]
+    seen.clear()  # 案件作成後の AI 解析も写真を読むため、ここから数え直す
+    r = await client.delete(
+        f"/api/v1/cases/{case['id']}/photos/{item['photos'][0]['id']}",
+        headers=_auth(owner),
+    )
+    assert r.status_code in (200, 204), r.text
+    assert seen == [0]

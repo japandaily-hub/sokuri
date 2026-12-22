@@ -59,10 +59,11 @@ def log_file(tmp_path, monkeypatch):
     ("diag_token", "kwargs"),
     [
         ("", {}),
-        ("", {"params": {"token": "anything"}}),
+        ("", {"headers": {"X-Diag-Token": "anything"}}),
         ("secret-diag-token", {}),
-        ("secret-diag-token", {"params": {"token": "wrong"}}),
-        ("secret-diag-token", {"params": {"token": "あ"}}),
+        ("secret-diag-token", {"headers": {"X-Diag-Token": "wrong"}}),
+        ("secret-diag-token", {"headers": {"X-Diag-Token": "あ".encode()}}),
+        ("secret-diag-token", {"params": {"token": "secret-diag-token"}}),
     ],
 )
 async def test_unauthorized_gets_summary_only(
@@ -86,7 +87,7 @@ async def test_unauthorized_gets_summary_only(
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"headers": {"X-Diag-Token": "secret-diag-token"}}, {"params": {"token": "secret-diag-token"}}],
+    [{"headers": {"X-Diag-Token": "secret-diag-token"}}],
 )
 async def test_matching_token_gets_redacted_tail(db_engine, broken_schema, monkeypatch, log_file, kwargs):
     r = await _get_readyz(db_engine, monkeypatch, "secret-diag-token", **kwargs)

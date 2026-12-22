@@ -28,6 +28,7 @@ from app.core.migration_log import (
     redacted_migration_log_tail,
     summarize_migration_log,
 )
+from app.api.body_limit import BodyLimitMiddleware
 from app.api.v1.router import api_router
 from app.config import Settings, get_settings
 from app.core.client_ip import (
@@ -364,15 +365,15 @@ def _config_readiness(settings: Settings) -> dict[str, bool]:
     }
 
 
-def _diag_token_matches(request: Request, query_token: str | None, expected: str) -> bool:
+def _diag_token_matches(request: Request, expected: str) -> bool:
     """診断トークンの照合。``DIAG_TOKEN`` 未設定なら誰も一致しない（フェイルクローズ）。
 
-    ``X-Diag-Token`` ヘッダを優先し、``?token=`` は互換のために残す（クエリはプロキシ/CDN の
-    アクセスログや Referer に残りやすいため、ヘッダを推奨する）。比較は bytes で行う: str 同士の
+    ``X-Diag-Token`` ヘッダだけを受け付ける（クエリはプロキシ/CDN のアクセスログや Referer に
+    残りやすいため、``?token=`` は廃止した）。比較は bytes で行う: str 同士の
     ``hmac.compare_digest`` は非 ASCII で TypeError→500 になり、応答差が ``DIAG_TOKEN`` の設定有無を
     漏らす（security review M-2）。
     """
-    presented = request.headers.get("X-Diag-Token") or query_token or ""
+    presented = request.headers.get("X-Diag-Token") or ""
     return bool(expected) and hmac.compare_digest(
         presented.encode("utf-8"), expected.encode("utf-8")
     )
@@ -453,6 +454,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 未処理例外・5xx バーストを運営へ通知する（services/alerts.py。未設定時はログのみ）
     app.add_middleware(ServerErrorAlertMiddleware)
 
+    # 認証より前に読まれる本文の上限（CORS より内側に置き、413 にも CORS ヘッダを付ける）。
+    app.add_middleware(BodyLimitMiddleware)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
@@ -515,7 +519,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "commit": commit, "storage": storage.backend_name()}
 
     @app.api_route("/readyz", methods=["GET", "HEAD"], tags=["System"], summary="レディネスチェック（DB到達性+スキーマ状態込み）")
-    async def readyz(request: Request, token: str | None = None) -> JSONResponse:
+    async def readyz(request: Request) -> JSONResponse:
         """liveness(/health) と分離した readiness プローブ。
 
         DB へ実際に ``SELECT 1`` を投げて到達性を検証する（5 秒上限）。
@@ -634,7 +638,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             try:
                 log_text = read_migration_log()
                 payload["migration_error_summary"] = summarize_migration_log(log_text)
-                if log_text is not None and _diag_token_matches(request, token, settings.diag_token):
+                if log_text is not None and _diag_token_matches(request, settings.diag_token):
                     payload["migration_log_tail"] = redacted_migration_log_tail(log_text)
             except Exception as exc:  # noqa: BLE001 -- 診断補助の失敗で 503 の応答を壊さない
                 logger.warning("readyz: マイグレーション出力の要約に失敗 - %s", describe_exception(exc))
@@ -647,7 +651,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         summary="クライアントIP解決の外形診断（TRUSTED_PROXY_HOPS実測用・DIAG_TOKEN必須）",
         include_in_schema=False,
     )
-    async def diag_client_ip(request: Request, token: str | None = None) -> JSONResponse:
+    async def diag_client_ip(request: Request) -> JSONResponse:
         """認証系レート制限の IP 軸が正しく機能するために必須の外形診断。
 
         本番で ``TRUSTED_PROXY_HOPS`` の正しさを実測するためのエンドポイント
@@ -662,7 +666,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         認可されない場合（``DIAG_TOKEN`` 未設定・不一致のいずれも）は、未定義パスと
         同じ ``404 {"detail": "Not Found"}`` を返す（設定有無を区別させない）。
-        トークンは ``X-Diag-Token`` ヘッダ（推奨）か ``?token=`` で渡す。
+        トークンは ``X-Diag-Token`` ヘッダで渡す。
 
         ``resolved_ip_scan`` / ``scan_reason`` は
         ``scan_client_ip_for_diagnostics``（**診断・ドリフト検知専用。レート制限の
@@ -670,7 +674,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         結果で、``scan_reason`` は ``ClientIpResolution.reason``
         （"ok"/"no_xff"/"empty_xff"/"invalid"/"all_trusted"）そのもの。
         """
-        if not _diag_token_matches(request, token, settings.diag_token):
+        if not _diag_token_matches(request, settings.diag_token):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
 
         # resolve_client_ip / RateLimitGuard と必ず同じ経路（get_xff_raw）で

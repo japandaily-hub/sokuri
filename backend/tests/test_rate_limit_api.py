@@ -1842,22 +1842,21 @@ class TestDiagClientIp:
         assert r.status_code == 404
         assert not any(entry in r.text for entry in padding)
 
-    async def test_tc39c_token_via_header_takes_priority(self):
-        """``X-Diag-Token`` ヘッダで実測できる。ヘッダがあれば ``?token=`` より優先する。"""
+    async def test_tc39c_token_is_accepted_only_via_header(self):
+        """``X-Diag-Token`` ヘッダで実測できる。``?token=`` は受け付けない（URL はログに残る）。"""
         async with AsyncClient(
             transport=ASGITransport(app=self._app()), base_url="http://test"
         ) as ac:
             ok = await ac.get(
                 "/api/v1/_diag/client-ip", headers={"X-Diag-Token": "secret-diag-token"}
             )
-            wrong_header = await ac.get(
+            query_only = await ac.get(
                 "/api/v1/_diag/client-ip",
-                headers={"X-Diag-Token": "wrong"},
                 params={"token": "secret-diag-token"},
             )
         assert ok.status_code == 200
         assert "peer" in ok.json()
-        assert wrong_header.status_code == 404
+        assert query_only.status_code == 404
 
     async def test_tc39b_full_fields_with_matching_token(self):
         """DIAG_TOKEN 設定 + 一致するトークンでは peer/trusted_hops も含む。
@@ -1875,8 +1874,7 @@ class TestDiagClientIp:
         ) as ac:
             r = await ac.get(
                 "/api/v1/_diag/client-ip",
-                headers={"X-Forwarded-For": "203.0.113.9"},
-                params={"token": "secret-diag-token"},
+                headers={"X-Diag-Token": "secret-diag-token", "X-Forwarded-For": "203.0.113.9"},
             )
         assert r.status_code == 200
         body = r.json()
@@ -1902,8 +1900,8 @@ class TestDiagClientIp:
         ) as ac:
             r = await ac.get(
                 "/api/v1/_diag/client-ip",
-                params={"token": "secret-diag-token"},
                 headers={
+                    "X-Diag-Token": "secret-diag-token",
                     "X-Forwarded-For": "210.157.193.243",
                     "CF-Connecting-IP": "210.157.193.243",
                 },
@@ -1932,8 +1930,7 @@ class TestDiagClientIp:
         ) as ac:
             r = await ac.get(
                 "/api/v1/_diag/client-ip",
-                params={"token": "secret-diag-token"},
-                headers={"X-Forwarded-For": "172.68.10.20, 10.193.27.131"},
+                headers={"X-Diag-Token": "secret-diag-token", "X-Forwarded-For": "172.68.10.20, 10.193.27.131"},
             )
         assert r.status_code == 200
         body = r.json()

@@ -326,3 +326,27 @@ def test_login_handlers_do_not_verify_on_the_event_loop() -> None:
         assert any(
             isinstance(node, ast.Await) and node.value is calls[0] for node in ast.walk(function)
         )
+
+
+async def test_one_account_cannot_fill_the_login_queue(monkeypatch):
+    """1つのアカウントの連打では行列は埋まり切らず、ほかの人の分が残る。終われば数は戻る。"""
+    monkeypatch.setattr(security, "_CROWDED_WAITERS", 4)
+    monkeypatch.setattr(security, "_SCRYPT_MAX_WAITERS", 8)
+
+    async def _login(key: str) -> None:
+        with security.limit_logins_in_progress(key):
+            async with security.SCRYPT_SLOT:
+                pass
+
+    async with security.SCRYPT_SLOT:
+        flood = [asyncio.create_task(_login("user:flood@example.com")) for _ in range(20)]
+        await asyncio.sleep(0.05)
+        assert security.SCRYPT_SLOT.waiting == 4
+        other = asyncio.create_task(_login("user:other@example.com"))
+        await asyncio.sleep(0.05)
+        assert security.SCRYPT_SLOT.waiting == 5
+    await other
+    results = await asyncio.gather(*flood, return_exceptions=True)
+    refused = [r for r in results if isinstance(r, HTTPException)]
+    assert len(refused) == 16 and {r.status_code for r in refused} == {503}
+    assert security._logins_in_progress == {}

@@ -164,7 +164,6 @@
 .create-page .purpose-card:hover { border-color: var(--blue); background: var(--pale); }
 .create-page .purpose-card.selected { border-color: var(--blue); background: var(--pale); box-shadow: none; color: var(--blue); }
 .create-page .purpose-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.create-page.content-hidden .photo-thumb img, .create-page.content-hidden .item-card-thumb img { visibility: hidden; }
 .create-page .relogin-banner > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .create-page .relogin-banner p { margin: 0 0 8px; }
 .create-page .relogin-banner ol { margin: 0 0 12px; padding-left: 1.4em; list-style: decimal; }

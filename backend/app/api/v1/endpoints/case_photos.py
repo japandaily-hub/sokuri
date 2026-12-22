@@ -28,6 +28,7 @@ from app.api.deps import (
     SUSPENDED_ACCOUNT_DETAIL,
     get_current_user,
     get_optional_operator,
+    recheck_user,
 )
 from app.core.http_errors import http_exception_factory
 from app.core.log_throttle import ThrottledLogger
@@ -178,7 +179,7 @@ async def upload(
     # プールが埋まらないように）。以降は DB を使わない。
     user_id = user.id
     await session.commit()
-    async with upload_slot():
+    async with upload_slot(user_id):
         chunks: list[bytes] = []
         total_bytes = 0
         try:
@@ -213,6 +214,9 @@ async def upload(
         except ImageMetadataError as exc:
             _note_upload_strip_failure(user_id, image_ext, exc)
             raise _UNSUPPORTED_IMAGE() from exc
+        # 受信中に退会・停止・失効していないかを確かめ直し、接続を返してから保存する。
+        await recheck_user(session, user)
+        await session.commit()
         try:
             await storage.save_bytes(storage_key, sanitized_data)
         except StorageKeyConflictError as exc:

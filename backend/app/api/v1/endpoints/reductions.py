@@ -86,9 +86,16 @@ async def create_reduction(
     # すると、uq_reduction_requests_pending（pending 2行のみを禁じる）を素通りして
     # 3件目が入りうる（r8-review M-6）。当事者経路と同一のロック規約
     # （Case → Transaction）に参加し、ロック後に読み直してから判定する。
-    # 認可判定より前にロックを取るが、対象は「自分が当事者でない成約」でも
-    # transaction_id を知る必要があり、かつ保持は本リクエスト内の数ms（admin の
-    # 強制終了・transactions.cancel と同じ作法）のためロック争奪DoSの実効性は無い。
+    # 当事者でない業者には行ロックを取らせない（ロック後にも同じ判定をやり直す）。
+    party_id = await session.scalar(
+        select(Bid.operator_id)
+        .join(Transaction, Transaction.bid_id == Bid.id)
+        .where(Transaction.id == transaction_id)
+    )
+    if party_id is not None and party_id != operator.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="この成約への権限がありません。"
+        )
     if await lock_transaction_rows(session, transaction_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="成約情報が見つかりません。"

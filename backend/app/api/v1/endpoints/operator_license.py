@@ -101,7 +101,7 @@ async def upload_license_image(
 
     # 認証で取った DB 接続を、本文の受信に入る前に返す（遅い送信でプールが埋まらないように）。
     await session.commit()
-    async with upload_slot():
+    async with upload_slot(operator.id):
         # max_part_size: Starlette の request.form() が受け付けるキーワード引数
         # （このバージョンでは対応済み。inspect.signature で確認済み）。
         # 明示指定しておくこと自体は無害だが、**実際の防御範囲には限界がある点に

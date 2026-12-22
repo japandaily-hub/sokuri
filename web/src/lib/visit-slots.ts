@@ -388,3 +388,9 @@ export function parseScheduleConfirmedMeta(meta: unknown): ParsedScheduleConfirm
   }
   return { version: "unknown" };
 }
+
+/** カレンダーの表示月（month は 0〜11）を delta か月ずらす。年またぎも含めて一度に求める。 */
+export function shiftCalendarMonth(year: number, month: number, delta: number): { year: number; month: number } {
+  const index = year * 12 + month + delta;
+  return { year: Math.floor(index / 12), month: index % 12 };
+}
