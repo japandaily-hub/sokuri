@@ -19,7 +19,8 @@ import "./chat.css";
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ic } from "@/components/kdz/Icons";
 import { KdzLogo } from "@/components/kdz/Logo";
@@ -547,7 +548,7 @@ export default function OperatorChatPage() {
           <button
             type="button"
             className="ch-logout"
-            onClick={() => signOut({ callbackUrl: "/operator/login" })}
+            onClick={() => void signOutAndClear({ callbackUrl: "/operator/login" })}
           >
             ログアウト
           </button>

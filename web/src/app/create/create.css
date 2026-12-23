@@ -173,6 +173,8 @@
 .create-page .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .create-page .hint-banner { background: var(--pale); border-radius: var(--radius-s); padding: 14px 18px; margin-bottom: 20px; font-size: 15px; color: var(--body); display: flex; gap: 10px; align-items: flex-start; line-height: 1.75; }
 .create-page .hint-banner .hint-ic { color: var(--blue); flex-shrink: 0; margin-top: 1px; }
+.create-page .autosave-note { font-size: 14px; line-height: 1.7; color: var(--body-soft); margin: 0 0 14px; }
+.create-page .link-button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font-size: 15px; text-decoration: underline; cursor: pointer; }
 .create-page .check-row { display: flex; align-items: center; gap: 10px; padding-top: 6px; }
 .create-page .check-row input { width: 20px; height: 20px; accent-color: var(--blue); cursor: pointer; }
 .create-page .check-row label { font-size: 15px; color: var(--ink); font-weight: 600; cursor: pointer; }

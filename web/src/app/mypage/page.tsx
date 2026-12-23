@@ -28,6 +28,7 @@ import { Notice } from "@/components/kdz/Notice";
 import { resolveListViewState } from "@/lib/list-state";
 import { formatJstDateLong } from "@/lib/datetime";
 import { caseItemsLabel, formatPurposeLabel } from "@/lib/case-labels";
+import { purgeExpiredPhotoDrafts } from "@/lib/create-photo-idb";
 import { formatVisitSchedule } from "@/lib/categories";
 import { StatusBadge, useToken } from "@/components/kdz/Ui";
 import {
@@ -292,6 +293,8 @@ function MyPageContent() {
   const { token, loading } = useToken();
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<TabKey>("all");
+  // 期限の切れた撮影の途中保存を、端末から消す。
+  useEffect(() => purgeExpiredPhotoDrafts(), []);
 
   // r10-M4 是正: サマリー3枚（入札受付中/交渉中/成約済み）が全て絞り込みなしの /cases へ
   // 飛び、押した数字の中身に辿り着けなかったため、同一ページ内のタブへ `?tab=` で絞り込む。

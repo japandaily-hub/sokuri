@@ -11,7 +11,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSession, signOut, useSession } from "next-auth/react";
+import { getSession, useSession } from "next-auth/react";
 import Link from "next/link";
 import { Ic, type IcName } from "@/components/kdz/Icons";
 import { KdzLogo } from "@/components/kdz/Logo";
@@ -28,7 +28,18 @@ import {
   type Room,
 } from "@/lib/rooms";
 import { CASE_PURPOSES } from "@/lib/case-labels";
-import { clearAllUserLocalState, userScopedStorageKey } from "@/lib/user-local-state";
+import { signOutAndClear } from "@/lib/sign-out";
+import { randomUuid } from "@/lib/random-uuid";
+import { shortSha256, userScopedStorageKey } from "@/lib/user-local-state";
+import {
+  PHOTO_DRAFT_TTL_DAYS,
+  PhotoDraftSaver,
+  type LoadedPhotoDraft,
+  type PhotoDraftSnapshot,
+  type PhotoDraftStatus,
+  type UnresolvedSubmission,
+} from "@/lib/create-photo-draft";
+import { photoDraftIdb, purgeExpiredPhotoDrafts } from "@/lib/create-photo-idb";
 import { resolveCreateAuthAction } from "@/lib/create-session";
 import { describeSkippedPhotos, downscaleImage, photoRejectReason, photoSourceKey, planPhotoAdds } from "@/lib/photo-add";
 import { maskEmail } from "@/lib/mask-email";
@@ -82,6 +93,12 @@ function makeId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** 端末への保存を待つ上限。保存が遅くても、出品そのものは止めない。 */
+const PHOTO_SAVE_WAIT_MS = 3_000;
+function waitForSave(saving: Promise<unknown>): Promise<unknown> {
+  return Promise.race([saving, new Promise<void>((resolve) => setTimeout(resolve, PHOTO_SAVE_WAIT_MS))]);
+}
+
 export default function CreateCasePage() {
   const router = useRouter();
   const { token, loading } = useToken();
@@ -110,7 +127,8 @@ export default function CreateCasePage() {
   const [hasElevator, setHasElevator] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // M-8: 入力の下書きを sessionStorage に保存・復元する（テキスト入力だけ。写真・番地・連絡先・同意は対象外）。
+  // M-8: 入力の下書きを sessionStorage に保存・復元する（テキスト入力だけ。番地・連絡先・同意は対象外）。
+  // 撮った写真と品物は IndexedDB に途中保存する（lib/create-photo-draft.ts）。
   // 復元は初回表示後に1度だけ行い（SSR との不一致を避ける）、復元が済むまでは保存しない
   // （既定値で下書きを上書きしないため）。storage が使えない環境（プライベートモード等）では黙って無効。
   // キーには利用者のハッシュを含める（共用端末で別の人の下書きを出さない。ログアウト時に消す。security L-5・L-6）。
@@ -122,43 +140,112 @@ export default function CreateCasePage() {
   const [draftRestored, setDraftRestored] = useState(false);
   // 復元は最初の1回だけ。再ログインで画面の入力を保存済みの下書きに巻き戻さない。
   const draftRestoredOnceRef = useRef(false);
+  /** 撮影の途中保存。状態は画面の案内に使う。 */
+  const [photoSaveStatus, setPhotoSaveStatus] = useState<PhotoDraftStatus>("idle");
+  const [photoSaver] = useState(() => new PhotoDraftSaver(photoDraftIdb, setPhotoSaveStatus));
+  /** 復元した撮影内容の案内（null は復元していない）。 */
+  const [restoredPhotos, setRestoredPhotos] = useState<{ items: number; photos: number; missing: number; unresolved: boolean } | null>(null);
+  const [confirmingRestart, setConfirmingRestart] = useState(false);
+  /** 途中保存を読み終えたか（保存できない環境では、読まずに true）。読む前の空の内容で上書きしない。 */
+  const [photosReady, setPhotosReady] = useState(false);
+  /**
+   * 送信を始めて、結果がまだわからない出品。結果がはっきりするまで同じキーで送り直し、
+   * 画面を閉じて続きから始めたときも含めて、同じ出品が二重にできないようにする。
+   */
+  const unresolvedRef = useRef<UnresolvedSubmission | null>(null);
+  /** 前回の送信で出品できていたが、いまの内容と違う（または取り下げ済み）。どうするかを選んでもらう。 */
+  const [earlierCase, setEarlierCase] = useState<{ id: string; cancelled: boolean } | null>(null);
+  /** この画面にだけある写真の枚数（別のタブの内容に切り替えると消える）。 */
+  const [confirmingReloadLoss, setConfirmingReloadLoss] = useState(0);
+  /** ログアウト・別アカウントを挟んだか（端末の写真が消えていることがあるため、戻ったら書き直す）。 */
+  const resumeNeededRef = useRef(false);
+  /** ほかのタブで出品の画面を開いた・出品が終わったため、この画面では続けられない。 */
+  const movedToOtherTab = photoSaveStatus === "lost";
+  /** 別のタブでログアウトの操作があり、端末の写真が消去された。続ける操作があるまで止める。 */
+  const releasedByLogout = photoSaveStatus === "released";
+  const autosaveFailed = photoSaveStatus === "failed" || photoSaveStatus === "unavailable";
+  useEffect(() => {
+    function recheck() {
+      if (document.visibilityState === "visible") void photoSaver.verify();
+    }
+    document.addEventListener("visibilitychange", recheck);
+    return () => document.removeEventListener("visibilitychange", recheck);
+  }, [photoSaver]);
+  useEffect(() => purgeExpiredPhotoDrafts(), []);
   // この画面の入力の持ち主（最初にログインを確認できたアカウント）。別のアカウントに切り替わっている間は、
   // 前の人の写真・住所を見せず、出品もさせない（共用端末）。描画のたびに判定し、一瞬も表示しない。
   const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+  const ownerEmailRef = useRef(ownerEmail);
+  useEffect(() => {
+    ownerEmailRef.current = ownerEmail;
+  }, [ownerEmail]);
   const accountChanged = ownerEmail !== null && draftIdentifier !== null && ownerEmail !== draftIdentifier;
   // 下書きを読み書きしてよいのは、入力の持ち主本人のキーだけ（別の人の下書きに住居情報を残さない）。
   const draftKey =
     draftSlot !== null && ownerEmail !== null && draftIdentifier === ownerEmail && draftSlot.email === ownerEmail
       ? draftSlot.key
       : null;
+  const isUserAccount = sessionData?.accountType === "user";
   useEffect(() => {
     if (sessionStatus === "loading") return;
     let cancelled = false;
+    const currentOwner = ownerEmailRef.current;
+    if (currentOwner !== null && currentOwner !== draftIdentifier) resumeNeededRef.current = true;
     userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, draftIdentifier)
-      .then((key) => {
+      .then(async (key) => {
         if (cancelled) return;
         setDraftSlot(key === null ? null : { email: draftIdentifier, key });
-        if (draftRestoredOnceRef.current || key === null) {
+        const isOwner = ownerEmailRef.current === null || ownerEmailRef.current === draftIdentifier;
+        if (draftRestoredOnceRef.current || key === null || !isOwner || !isUserAccount) {
+          if (key !== null && isOwner && resumeNeededRef.current) {
+            resumeNeededRef.current = false;
+            await photoSaver.resume(key);
+            if (cancelled) return;
+          }
+          if (key === null && isUserAccount) {
+            setPhotoSaveStatus("unavailable");
+            setPhotosReady(true);
+          }
           setDraftReady(true);
           return;
         }
+        const loaded = await photoSaver.start(key);
+        // 読んでいる間に切り替わったら、次の回で読み直す（ここで済みにしない）。
+        if (cancelled) return;
         draftRestoredOnceRef.current = true;
-        restoreDraft(key);
+        if (loaded) restorePhotos(loaded);
+        setPhotosReady(true);
+        restoreDraft(key, loaded?.text);
       })
       .catch((hashError) => {
         if (cancelled) return;
         console.warn("[create] 下書きのキーを作れませんでした", hashError);
         setDraftSlot(null);
+        setPhotoSaveStatus("unavailable");
+        setPhotosReady(true);
         setDraftReady(true);
       });
     return () => {
       cancelled = true;
     };
-    // restoreDraft は set* だけを使う（依存に含めると毎回再実行される）。
-  }, [sessionStatus, draftIdentifier]);
-  function restoreDraft(key: string) {
+    // restoreDraft・restorePhotos は set* だけを使う（依存に含めると毎回再実行される）。
+  }, [sessionStatus, draftIdentifier, isUserAccount, photoSaver]);
+  function restorePhotos(loaded: LoadedPhotoDraft) {
+    const photos = loaded.items.reduce((sum, it) => sum + it.photos.length, 0);
+    setRestoredPhotos({ items: loaded.items.length, photos, missing: loaded.missing, unresolved: loaded.unresolved !== null });
+    unresolvedRef.current = loaded.unresolved;
+    setCurrentRoom(loaded.currentRoom);
+    setItems(
+      loaded.items.map((it) => ({
+        ...it,
+        photos: it.photos.map((p) => ({ ...p, previewUrl: URL.createObjectURL(p.file) })),
+      })),
+    );
+  }
+  /** @param savedText 写真と一緒に保存した下書き。タブを閉じて sessionStorage が消えたときに使う。 */
+  function restoreDraft(key: string, savedText?: string) {
     try {
-      const restored = parseCreateDraft(window.sessionStorage.getItem(key), DRAFT_CHOICES);
+      const restored = parseCreateDraft(window.sessionStorage.getItem(key) ?? savedText, DRAFT_CHOICES);
       if (restored && !isDefaultDraft(restored, DRAFT_DEFAULTS)) {
         setPurpose(restored.purpose);
         setPrefecture(restored.prefecture);
@@ -187,6 +274,84 @@ export default function CreateCasePage() {
       console.warn("[create] 下書きを保存できませんでした", storageError);
     }
   }, [draftReady, draftKey, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
+
+  function photoSnapshot(): PhotoDraftSnapshot {
+    return {
+      items,
+      currentRoom,
+      text: serializeCreateDraft({ purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator }),
+      unresolved: unresolvedRef.current,
+    };
+  }
+  useEffect(() => {
+    if (!draftReady || !photosReady || draftKey === null) return;
+    void photoSaver.save(draftKey, photoSnapshot());
+    // photoSnapshot は下の依存から組み立てる（関数自体は毎回変わる）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftReady, photosReady, draftKey, photoSaver, items, currentRoom, purpose, prefecture, city, housingType, floorPlan, floorNumber, hasElevator]);
+
+  /**
+   * 別のタブのログアウトで端末の写真が消去された後、続ける操作をしたとき。同じ人のログインを確かめてから書き直す。
+   * 自動では行わない（ログアウト処理の途中はまだログイン中に見えるため、消した写真を書き戻してしまう）。
+   */
+  async function resumeAfterRelease() {
+    try {
+      const fresh = await getSession({ broadcast: false });
+      if (draftKey !== null && fresh?.accountType === "user" && fresh.user?.email === ownerEmail) {
+        await photoSaver.resume(draftKey);
+        return;
+      }
+      await updateSession();
+    } catch (sessionError) {
+      console.warn("[create] ログインの状態を確かめられませんでした", sessionError);
+    }
+    setSessionChecked(true);
+  }
+
+  /** 前の送信を引きずらず、次は新しい出品として送る。 */
+  function forgetSubmission() {
+    unresolvedRef.current = null;
+    idempotencyKeyRef.current = null;
+    lastSubmitSignatureRef.current = null;
+  }
+  /** 前回の出品とは別に、いまの内容を新しく出品する。送信済みの写真は前回の出品のものなので、送り直す。 */
+  function continueAsNewListing() {
+    forgetSubmission();
+    setItems((prev) => prev.map((it) => ({ ...it, photos: it.photos.map((p) => ({ ...p, uploadedKey: undefined })) })));
+    setLoosePhotos((prev) => prev.map((p) => ({ ...p, uploadedKey: undefined })));
+    setEarlierCase(null);
+    setRestoredPhotos((prev) => (prev === null ? null : { ...prev, unresolved: false }));
+  }
+  /** 別のタブに移った出品を、この画面で続ける（端末に保存した内容を読み直す）。 */
+  async function continueInThisTab() {
+    const unsaved = draftKey === null ? totalPhotoCount : await photoSaver.unsavedCount(draftKey, photoSnapshot());
+    if (unsaved > 0 && confirmingReloadLoss !== unsaved) {
+      setConfirmingReloadLoss(unsaved);
+      return;
+    }
+    allowLeaveRef.current = true;
+    window.location.reload();
+  }
+
+  /** 復元した撮影内容を捨てて、最初から撮り直す。 */
+  async function restartFromScratch() {
+    if (draftKey !== null) {
+      if (!(await photoSaver.discard(draftKey, { reopen: true }))) {
+        setConfirmingRestart(false);
+        setError("前回の写真を消せませんでした。もう一度お試しください。");
+        return;
+      }
+    }
+    items.forEach((it) => it.photos.forEach((p) => URL.revokeObjectURL(p.previewUrl)));
+    forgetSubmission();
+    setItems([]);
+    setMode({ kind: "list" });
+    setStep(0);
+    setWholeHouseConfirmed(false);
+    setRestoredPhotos(null);
+    setEarlierCase(null);
+    setConfirmingRestart(false);
+  }
 
   // r10-review M5 是正: 403 を一律セッション切れ扱いすると account_suspended（利用停止）の
   // ケースが誤案内になるため、専用フラグで案内文を出し分ける。
@@ -248,6 +413,7 @@ export default function CreateCasePage() {
   // ここでは preventDefault + returnValue セットのみ行う（カスタム文言は表示できない）。
   useEffect(() => {
     function handleBeforeUnload(e: BeforeUnloadEvent) {
+      if (allowLeaveRef.current) return;
       if (totalPhotoCount === 0 && !isPreparing) return;
       e.preventDefault();
       e.returnValue = "";
@@ -512,7 +678,7 @@ export default function CreateCasePage() {
   const needsRelogin = authAction === "relogin" || (authAction === "redirect" && keepOnPage);
   // 案内はページの上部にある。下の送信ボタンを見ていても気付けるようにする。
   // 持ち主か確かめられるまで、入力部分を画面から外す（入力自体は state に残る）。
-  const contentHidden = needsRelogin || accountChanged;
+  const contentHidden = needsRelogin || accountChanged || movedToOtherTab || releasedByLogout;
   const contentHiddenRef = useRef(contentHidden);
   useEffect(() => {
     contentHiddenRef.current = contentHidden;
@@ -561,15 +727,18 @@ export default function CreateCasePage() {
 
   /** いまのアカウントからログアウトし、元のアカウントでのログインを案内する。 */
   async function switchBackToOwner() {
-    clearAllUserLocalState();
-    await signOut({ redirect: false });
+    // 元のアカウントの途中保存は続きに使う。
+    await signOutAndClear({ keepPhotoDrafts: true });
   }
-  /** 前のアカウントの入力を捨てて離れる（写真・入力はこの画面のメモリにしか無い）。 */
+  /** 前のアカウントの入力を捨てて離れる（端末の途中保存も消す）。 */
   async function discardPreviousInput() {
     allowLeaveRef.current = true;
     try {
       const previousKey = await userScopedStorageKey(CREATE_DRAFT_STORAGE_KEY, ownerEmail);
-      if (previousKey !== null) window.sessionStorage.removeItem(previousKey);
+      if (previousKey !== null) {
+        await waitForSave(photoSaver.discard(previousKey, { force: true }));
+        window.sessionStorage.removeItem(previousKey);
+      }
     } catch (storageError) {
       console.warn("[create] 前のアカウントの下書きを消せませんでした", storageError);
     }
@@ -588,8 +757,8 @@ export default function CreateCasePage() {
         await updateSession();
         return;
       }
-      clearAllUserLocalState();
-      await signOut({ redirect: false });
+      // 期限が切れただけなので、撮影の途中保存は残す（同じアカウントで入り直した本人だけが使える）。
+      await signOutAndClear({ keepPhotoDrafts: true });
     } catch (sessionError) {
       console.warn("[create] 失効したセッションを終了できませんでした", sessionError);
     }
@@ -610,6 +779,8 @@ export default function CreateCasePage() {
     setAccountSuspended(false);
     // S-1: 失敗した段階（写真の送信 or 出品内容の送信）を文言に反映するための印。
     let submitPhase: "upload" | "submit" = "upload";
+    // 前の送信の結果がわからないままか。わからないうちは、今回断られても同じキーを使い続ける。
+    const earlier = unresolvedRef.current;
     try {
       const itemPayloads: { name?: string; room: Room; sort_order: number; photos: { storage_key: string; sort_order: number }[] }[] = [];
 
@@ -676,24 +847,55 @@ export default function CreateCasePage() {
       // 前回送信時のものと比較し、変わっていれば冪等キーを再発行する（同一内容の再試行では
       // 同じキーを使い回し、通信断等による二重作成は引き続き防ぐ）。
       const submitSignature = JSON.stringify(casePayload);
-      if (lastSubmitSignatureRef.current !== submitSignature) {
-        idempotencyKeyRef.current = crypto.randomUUID();
-        lastSubmitSignatureRef.current = submitSignature;
+      // ただし、前の送信の結果がわからない間は、内容を直していても同じキーを使う（二重の出品を防ぐ。
+      // すでに出品できていた場合は 200 が返る）。
+      if (earlier !== null) {
+        idempotencyKeyRef.current = earlier.key;
+      } else if (idempotencyKeyRef.current === null || lastSubmitSignatureRef.current !== submitSignature) {
+        idempotencyKeyRef.current = randomUuid();
       }
+      lastSubmitSignatureRef.current = submitSignature;
       // r7監査 M1是正: POST /cases は AI 解析の完了を待たずに応答する（背景実行・r6 H-1）ため
       // 通常は即応答だが、backend側の一時的な遅延・DBプール枯渇・回線不調でリクエストそのものが
       // 返らない場合に備え、60秒でタイムアウトさせる（疎通異常の検知が目的でAI待ちではない）。
+      // 写真のキーは送り直すと変わるため、内容の比較には端末側の写真の id を使う。
+      const { items: snapshotItems, text } = photoSnapshot();
+      const fingerprint = await shortSha256(
+        JSON.stringify([snapshotItems.map((it) => [it.name.trim(), it.room, it.photos.map((p) => p.id)]), text]),
+      );
+      const fingerprints = [...new Set([...(earlier?.fingerprints ?? []), fingerprint])];
+      unresolvedRef.current = { key: idempotencyKeyRef.current, fingerprints };
+      if (draftKey !== null) await waitForSave(photoSaver.save(draftKey, photoSnapshot()));
+      // 待っている間に、ほかのタブで開かれた・出品が済んだなら送らない。
+      if (!(await photoSaver.verify()) || stopIfHidden()) {
+        setSubmitting(false);
+        setProgress("");
+        setError("ログインの状態が変わったため、送信を止めました。出品はまだ完了していません。もう一度お試しください。");
+        return;
+      }
+      let alreadyExisted = false;
       const created = await createCase(
         { ...casePayload, idempotency_key: idempotencyKeyRef.current ?? undefined },
         token,
         createTimeoutSignal(60_000),
-        { skipAuthRedirect: true },
+        { skipAuthRedirect: true, onStatus: (status) => (alreadyExisted = status === 200) },
       );
       // 送信中にログインが切り替わっていたら移動しない（冪等キーは残し、戻って送り直しても重複させない）。
       if (stopIfHidden()) return;
+      // 違う内容を同じキーで送っていたら、どちらが出品になったかはわからない。番地は返ってきた案件と比べる。
+      const mayDiffer =
+        fingerprints.length > 1 ||
+        (typeof created.address_detail === "string" && created.address_detail !== addressDetail.trim());
+      if (alreadyExisted && (mayDiffer || created.status === "cancelled")) {
+        // 前回の送信で出品できていた。直した内容や撮り足した写真を黙って捨てず、どうするかを選んでもらう。
+        setEarlierCase({ id: created.id, cancelled: created.status === "cancelled" });
+        setSubmitting(false);
+        setProgress("");
+        window.scrollTo({ top: 0 });
+        return;
+      }
       // 送信成功後は次回の送信（別案件の新規作成）に備えてキーを破棄する。
-      idempotencyKeyRef.current = null;
-      lastSubmitSignatureRef.current = null;
+      forgetSubmission();
       allowLeaveRef.current = true;
       // 送信が済んだ入力は下書きとして残さない（次の新規出品に前回の内容を出さない）。
       try {
@@ -701,7 +903,8 @@ export default function CreateCasePage() {
       } catch {
         /* storage 不可でも遷移は続ける */
       }
-      router.push(`/cases/${created.id}?created=1`);
+      if (draftKey !== null) await waitForSave(photoSaver.discard(draftKey));
+      router.push(`/cases/${created.id}?created=${alreadyExisted ? "existing" : "1"}`);
     } catch (err) {
       const isTimeout =
         err instanceof KdzNetworkError &&
@@ -717,6 +920,13 @@ export default function CreateCasePage() {
         !isSuspended && err instanceof KdzApiError && (err.status === 401 || err.status === 403);
       // 混雑・送信の時間切れは写真の形式の問題ではないため、サーバーの案内をそのまま出す。
       const isUploadBusy = err instanceof KdzApiError && [408, 429, 503].includes(err.status);
+      // サーバーが今回の出品を断ったときだけ、キーを手放す。通信断・時間切れ・5xx は結果が不明なので残す。
+      const wasRefused =
+        submitPhase === "submit" && err instanceof KdzApiError && err.status < 500 && err.status !== 408;
+      if (wasRefused && earlier === null) {
+        unresolvedRef.current = null;
+        if (draftKey !== null) void photoSaver.save(draftKey, photoSnapshot());
+      }
       setAccountSuspended(isSuspended);
       // 401 だけを「ログインし直しが必要」にする（403 は送り直せる状態のままにする）。
       if (err instanceof KdzApiError && err.status === 401) {
@@ -741,11 +951,12 @@ export default function CreateCasePage() {
     }
   }
 
-  if (!sessionResolved) {
+  // 途中保存を読み終わるまで、撮影を始めさせない（読んだ内容と混ざらないように）。
+  if (!sessionResolved || (authAction === "ok" && !accountChanged && !(draftReady && photosReady))) {
     return (
       <div className="create-page flow-bg">
         <div className="form-loading">
-          <span className="spinning">↻</span>
+          <span className="spinning" role="status" aria-label="読み込んでいます">↻</span>
         </div>
       </div>
     );
@@ -803,7 +1014,7 @@ export default function CreateCasePage() {
                       ? "業者アカウントに切り替わっています。"
                       : "ログインが切れました。"}
                   </strong>
-                  入力内容と写真{totalPhotoCount}枚はこの画面に残っていて、ログインし直すと元どおり表示されます。このタブは閉じたり再読み込みしたりしないでください。
+                  入力内容と写真{totalPhotoCount}枚はこの画面に残っていて、ログインし直すと元どおり表示されます。このタブは閉じないでください。
                 </p>
                 <ol>
                   <li>「新しいタブでログインする」を押す（業者アカウントの表示が出たら、サインアウトする）</li>
@@ -847,8 +1058,85 @@ export default function CreateCasePage() {
                 </div>
               </div>
             </div>
+          ) : releasedByLogout ? (
+            <div id="create-released" className="hint-banner relogin-banner" role="alert">
+              <Ic name="lock" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>ログアウトの操作があったため、止めています。</strong>
+                  端末に保存していた写真は消しましたが、写真{totalPhotoCount}枚と入力内容は、まだこの画面に残っています。続けるときは、下のボタンを押してください。
+                </p>
+                <div className="relogin-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void resumeAfterRelease()}>この画面で続ける</button>
+                  <a href="/login" target="_blank" rel="noopener" className="btn btn-ghost">新しいタブでログインする</a>
+                </div>
+                {sessionChecked ? (
+                  <p role="status">続けられませんでした。通信状況を確かめ、ログインが切れているときは新しいタブでログインしてから、もう一度押してください。</p>
+                ) : null}
+              </div>
+            </div>
+          ) : movedToOtherTab ? (
+            <div id="create-moved" className="hint-banner relogin-banner" role="alert">
+              <Ic name="lock" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>この画面での出品は止めています。</strong>
+                  別のタブで出品の画面を開いたか、出品が済んだためです。続きは、別のタブで進めてください。
+                </p>
+                {confirmingReloadLoss > 0 ? (
+                  <p>この画面にだけある写真{confirmingReloadLoss}枚は、続けると消えます。別のタブの内容を読み込みます。</p>
+                ) : null}
+                <div className="relogin-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void continueInThisTab()}>
+                    {confirmingReloadLoss > 0 ? `写真${confirmingReloadLoss}枚を消して続ける` : "この画面で続ける"}
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : null}
           {contentHidden ? null : (<>
+          {earlierCase ? (
+            <div id="create-earlier-case" className="hint-banner" role="alert">
+              <Ic name="check" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>前回の送信で、すでに出品できていました{earlierCase.cancelled ? "（いまは取り下げ済みです）" : ""}。</strong>
+                  後から直した内容や撮り足した写真は、前回の出品に入っていないことがあります。
+                  {earlierCase.cancelled ? "" : "先に前回の出品をご確認ください（この画面の内容は残ります）。新しい出品として送ると、出品は2件になります。"}
+                </p>
+                <div className="relogin-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      allowLeaveRef.current = true;
+                      router.push(`/cases/${earlierCase.id}?created=existing`);
+                    }}
+                  >
+                    前回の出品を見る
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={continueAsNewListing}>新しい出品として続ける</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {autosaveFailed ? (
+            <div id="create-autosave-failed" className="hint-banner" role="alert">
+              <Ic name="camera" className="hint-ic" />
+              <div>
+                <p>
+                  <strong>この端末に写真を保存できていません。</strong>
+                  出品が終わるまで、この画面を閉じないでください。
+                  {photoSaveStatus === "unavailable"
+                    ? "前回の途中の写真がある場合は、読み込み直すと続きから始められることがあります。"
+                    : "端末の空き容量が足りないことがあります。"}
+                </p>
+                {photoSaveStatus === "unavailable" && totalPhotoCount === 0 && !isPreparing ? (
+                  <button type="button" className="link-button" onClick={() => window.location.reload()}>もう一度読み込む</button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {preparing ? (
             <div className="hint-banner" role="status">
               <span className="spinning" aria-hidden="true">↻</span>
@@ -857,13 +1145,41 @@ export default function CreateCasePage() {
               </span>
             </div>
           ) : null}
-          {draftRestored && step < 3 ? (
+          {restoredPhotos && step < 3 ? (
+            <div id="create-restored" className="hint-banner" role="status">
+              <Ic name="check" className="hint-ic" />
+              <div>
+                {restoredPhotos.photos > 0 ? (
+                  <p>
+                    <strong>前回の続きから始められます（品物{restoredPhotos.items}点・写真{restoredPhotos.photos}枚）。</strong>
+                    番地・建物名は保存していないので、もう一度入力してください。
+                  </p>
+                ) : null}
+                {restoredPhotos.missing > 0 ? <p>写真{restoredPhotos.missing}枚は読み込めませんでした。お手数ですが、撮り直してください。</p> : null}
+                {restoredPhotos.unresolved ? (
+                  <p>
+                    前回は送信の途中で終わっています。すでに出品できていることがあるので、
+                    <Link href="/cases">マイ案件一覧</Link>もご確認ください。このまま送っても、同じ出品が二重になることはありません。
+                  </p>
+                ) : null}
+                {restoredPhotos.photos === 0 ? null : confirmingRestart ? (
+                  <div className="relogin-actions">
+                    <p>いまある写真{totalPhotoCount}枚を、すべて消します。元に戻せません。</p>
+                    <button type="button" className="btn btn-ghost" disabled={isPreparing || submitting} onClick={() => void restartFromScratch()}>写真を消してやり直す</button>
+                    <button type="button" className="btn btn-primary" onClick={() => setConfirmingRestart(false)}>続きから進める</button>
+                  </div>
+                ) : (
+                  <button type="button" className="link-button" disabled={isPreparing || submitting} onClick={() => setConfirmingRestart(true)}>最初からやり直す</button>
+                )}
+              </div>
+            </div>
+          ) : draftRestored && step < 3 ? (
             <div
               role="status"
               style={{ marginBottom: 16, padding: "10px 14px", border: "1px solid var(--line)", background: "var(--pale-2)", fontSize: 13, lineHeight: 1.7, color: "var(--body)" }}
             >
               <span>
-                前回の入力内容（利用目的・エリア・住居情報）を復元しました。写真は保存できないため、選び直してください。番地・建物名は復元していないので、確認画面の前に入力し直してください。
+                前回の入力内容（利用目的・エリア・住居情報）を復元しました。番地・建物名は復元していないので、確認画面の前に入力し直してください。
               </span>
             </div>
           ) : null}
@@ -880,6 +1196,11 @@ export default function CreateCasePage() {
           {step === 0 && mode.kind === "list" && (
             <div>
               <h2 className="step-title">一軒まるごと撮影</h2>
+              {autosaveFailed ? null : (
+                <p className="autosave-note">
+                  撮った写真は、この端末に自動で保存します。途中で閉じても、{PHOTO_DRAFT_TTL_DAYS}日以内なら続きから撮れます（ログアウトすると消えます）。
+                </p>
+              )}
               <p className="step-desc">
                 家の中の手放したい品物を、部屋ごとに1点ずつ撮っていきます。撮った品物は一軒分で1つのアルバムになり、業者はアルバム全体に買取総額で入札します（品物{ITEM_LIMIT}点・写真{CASE_PHOTO_LIMIT}枚まで）。
               </p>
@@ -1366,9 +1687,11 @@ export default function CreateCasePage() {
           }}
         >
           <div className="leave-modal" role="dialog" aria-modal="true" aria-label="ページを離れる確認">
-            <h3>入力中の内容が失われます</h3>
+            <h3>{photoSaveStatus === "saved" && !isPreparing ? "まだ出品していません" : "入力中の内容が失われます"}</h3>
             <p>
-              撮影した写真・品物情報はまだ送信されていません。このままページを離れると、入力内容がすべて失われます。
+              {photoSaveStatus === "saved" && !isPreparing
+                ? `撮影した写真と品物はこの端末に保存しています。${PHOTO_DRAFT_TTL_DAYS}日以内に出品の画面を開くと、続きから始められます。番地・建物名だけは、もう一度入力してください。`
+                : "撮影した写真・品物情報はまだ送信されていません。このままページを離れると、入力内容がすべて失われます。"}
             </p>
             <div className="leave-modal-actions">
               <button type="button" className="btn-flow-back" onClick={confirmLeave}>

@@ -571,7 +571,10 @@ export default function UserCaseDetailPage() {
       {/* 取り下げ済みの案件に「受け付けました」を残すと矛盾するため、受付中の案件だけに出す。 */}
       {search.get("created") && caseData.status !== "cancelled" ? (
         <Notice tone="success">
-          出品を受け付けました。業者から入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。
+          {search.get("created") === "existing"
+            ? "この出品は、前回の送信ですでに受け付けていました。送信の後に直した内容は入っていません。下の内容をご確認ください。"
+            : "出品を受け付けました。"}
+          業者から入札が届くと、LINE連携済みの方はLINEで、未連携の方はメールでお知らせします。
         </Notice>
       ) : null}
       {isAdminViewing ? (

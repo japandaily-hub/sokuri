@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { signOut } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
 import { useState } from "react";
 import { Ic } from "./Icons";
 import { KdzLogo } from "./Logo";
@@ -68,7 +68,7 @@ export function OperatorHeader({
             className="op-nav-logout"
             onClick={() => {
               setNavOpen(false);
-              void signOut({ callbackUrl: "/operator/login" });
+              void signOutAndClear({ callbackUrl: "/operator/login" });
             }}
           >
             ログアウト
@@ -106,7 +106,7 @@ export function OperatorHeader({
           <button
             type="button"
             className="op-logout"
-            onClick={() => signOut({ callbackUrl: "/operator/login" })}
+            onClick={() => void signOutAndClear({ callbackUrl: "/operator/login" })}
           >
             ログアウト
           </button>
