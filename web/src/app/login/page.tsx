@@ -6,8 +6,9 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { getSession, signIn, signOut, useSession } from "next-auth/react";
-import { clearAllUserLocalState } from "@/lib/user-local-state";
+import { getSession, signIn, useSession } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
+import { purgeExpiredPhotoDrafts } from "@/lib/create-photo-idb";
 import { AuthBar, Field, PasswordField, LineConsentAuth, TrustRow } from "@/components/kdz/auth";
 import { AuthSidePhoto } from "@/components/kdz/AuthSidePhoto";
 import { Reveal } from "@/components/kdz/interactions";
@@ -134,10 +135,12 @@ function LoginForm() {
   // フォームは表示したまま上部に案内バナー＋サインアウト導線を出す（行き止まり解消）。
   const otherAccountSignedIn = status === "authenticated" && session?.accountType !== "user";
   const [signOutBusy, setSignOutBusy] = useState(false);
+  // 期限の切れた撮影の途中保存を、端末から消す（ログインの期限が切れたまま戻らない人の分）。
+  useEffect(() => purgeExpiredPhotoDrafts(), []);
   async function onSignOutToUserLogin() {
     setSignOutBusy(true);
-    clearAllUserLocalState();
-    await signOut({ callbackUrl: "/login" });
+    // 業者アカウントから依頼者へ切り替える操作。出品の途中の写真（依頼者のもの）は消さない。
+    await signOutAndClear({ callbackUrl: "/login", keepPhotoDrafts: true });
   }
 
   const [email, setEmail] = useState("");

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
-import { clearAllUserLocalState } from "@/lib/user-local-state";
+import { useSession } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
 import { Ic } from "@/components/kdz/Icons";
 import { AppHeader } from "@/components/kdz/AppHeader";
 
@@ -25,8 +25,7 @@ function ForbiddenBody() {
   const [signOutBusy, setSignOutBusy] = useState(false);
   async function onSignOut() {
     setSignOutBusy(true);
-    clearAllUserLocalState();
-    await signOut({ callbackUrl: "/" });
+    await signOutAndClear({ callbackUrl: "/" });
   }
 
   let line1 = "お使いのアカウントには、このページを表示する権限がありません。";

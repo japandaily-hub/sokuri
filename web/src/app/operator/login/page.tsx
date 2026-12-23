@@ -16,7 +16,8 @@ import "../operator-auth.css";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
 import { AuthBar, Field, PasswordField } from "@/components/kdz/auth";
 import { AuthSidePhoto } from "@/components/kdz/AuthSidePhoto";
 import { Reveal } from "@/components/kdz/interactions";
@@ -55,7 +56,7 @@ function OperatorLoginForm() {
   const [signOutBusy, setSignOutBusy] = useState(false);
   async function onSignOutToOperatorLogin() {
     setSignOutBusy(true);
-    await signOut({ callbackUrl: "/operator/login" });
+    await signOutAndClear({ callbackUrl: "/operator/login" });
   }
 
   const [email, setEmail] = useState("");

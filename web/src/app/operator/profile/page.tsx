@@ -21,7 +21,8 @@
 import "./profile.css";
 
 import Link from "next/link";
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
+import { signOutAndClear } from "@/lib/sign-out";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmModal } from "@/components/kdz/ConfirmModal";
 import { Ic, type IcName } from "@/components/kdz/Icons";
@@ -168,7 +169,7 @@ export default function OperatorProfilePage() {
     setWithdrawError(null);
     try {
       await deleteMyOperatorAccount(password, token);
-      await signOut({ callbackUrl: "/operator/login?reason=withdrawn" });
+      await signOutAndClear({ callbackUrl: "/operator/login?reason=withdrawn" });
     } catch (e) {
       // r8-review H-4 対応: 403 パスワード不一致 / 409 進行中の取引 / 429 レート制限を
       // 依頼者側（mypage/withdraw）と同じ語彙で区別して表示する。

@@ -1,7 +1,6 @@
 "use client";
 
-import { signOut } from "next-auth/react";
-import { clearAllUserLocalState } from "@/lib/user-local-state";
+import { signOutAndClear } from "@/lib/sign-out";
 import { clearHeaderBellCache } from "./AppHeaderBell";
 
 export function AppHeaderLogout() {
@@ -11,8 +10,7 @@ export function AppHeaderLogout() {
       onClick={() => {
         clearHeaderBellCache();
         // 共用端末で次の人に下書き・既読を見せない（security L-5・L-6）。
-        clearAllUserLocalState();
-        void signOut({ callbackUrl: "/" });
+        void signOutAndClear({ callbackUrl: "/" });
       }}
       className="inline-flex min-h-[44px] items-center px-1 text-[15px] font-semibold text-kdz-bodysoft transition-colors hover:text-kdz-blue"
     >

@@ -7,6 +7,8 @@
  * 識別子そのものは保存しない（ハッシュのみ。衝突は実用上無視できる 64bit）。
  */
 
+import { clearAllPhotoDrafts } from "./create-photo-idb.ts";
+
 /** 消去対象のキー接頭辞（旧版・現行版とも。接頭辞一致で全利用者分を消す）。 */
 export const USER_LOCAL_STATE_KEY_PREFIXES: readonly string[] = ["kdz:create-draft:", "kdz.notifications.read."];
 
@@ -55,8 +57,12 @@ export function clearUserLocalState(
   }
 }
 
-/** ブラウザの sessionStorage・localStorage から利用者ごとの状態を消す（ログアウト・退会・失効の直前に呼ぶ）。 */
-export function clearAllUserLocalState(): void {
+/**
+ * 端末に残した利用者ごとの状態を消す（ログアウト・退会・失効の直前に呼ぶ）。
+ * @param options.keepPhotoDrafts 出品の途中保存（撮った写真）は残す。本人が終えたのではなく
+ *   ログインの期限が切れただけのとき等に使う（同じアカウントで入り直した本人にだけ見せる。7日で消える）。
+ */
+export async function clearAllUserLocalState(options: { keepPhotoDrafts?: boolean } = {}): Promise<void> {
   if (typeof window === "undefined") return;
   try {
     clearUserLocalState(window.sessionStorage);
@@ -64,4 +70,5 @@ export function clearAllUserLocalState(): void {
   } catch {
     /* storage へのアクセス自体が拒否される環境では消すものも無い */
   }
+  if (!options.keepPhotoDrafts) await clearAllPhotoDrafts();
 }

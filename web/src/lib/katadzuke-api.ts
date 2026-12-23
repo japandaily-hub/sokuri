@@ -5,8 +5,7 @@
  * 認証が必要な関数は token（backend JWT / session.accessToken）を受け取る。
  */
 
-import { signOut } from "next-auth/react";
-import { clearAllUserLocalState } from "./user-local-state";
+import { signOutAndClear } from "@/lib/sign-out";
 import { isAutoNamed } from "./case-labels";
 import { isProtectedRoutePath } from "./protected-routes";
 import { prepareDisplayText } from "./text-guard";
@@ -855,9 +854,9 @@ async function handleSessionExpired(
   if (isRedirectLooping()) return SESSION_EXPIRED_STUCK_MESSAGE;
 
   // 失効したセッションの利用者の下書き・既読を端末に残さない（security L-5・L-6）。
-  clearAllUserLocalState();
+  // 本人がログアウトしたのではないので、撮影の途中保存は残す（本人が入り直せば続きから撮れる。7日で消す）。
   try {
-    await signOut({ redirect: false });
+    await signOutAndClear({ keepPhotoDrafts: true });
   } catch {
     return SESSION_EXPIRED_STUCK_MESSAGE;
   }
@@ -933,9 +932,15 @@ export function createTimeoutSignal(ms: number): AbortSignal {
 
 async function request<T>(
   path: string,
-  init?: RequestInit & { token?: string; skipAuthRedirect?: boolean; decorative?: boolean },
+  init?: RequestInit & {
+    token?: string;
+    skipAuthRedirect?: boolean;
+    decorative?: boolean;
+    /** 成功した応答の HTTP ステータスを受け取る（200 と 201 を見分けたいとき）。 */
+    onStatus?: (status: number) => void;
+  },
 ): Promise<T> {
-  const { token, skipAuthRedirect, decorative, ...rest } = init ?? {};
+  const { token, skipAuthRedirect, decorative, onStatus, ...rest } = init ?? {};
   let res: Response;
   try {
     res = await fetch(`${apiBase()}${path}`, {
@@ -953,6 +958,7 @@ async function request<T>(
   if (!res.ok) {
     await throwHttpError(res, { skipAuthRedirect, decorative });
   }
+  onStatus?.(res.status);
   if (res.status === 204) return undefined as T;
   try {
     return (await res.json()) as T;
@@ -1595,10 +1601,12 @@ export function createCase(
   token: string,
   signal?: AbortSignal,
   /** true の場合、401/403 を受けても signOut・画面遷移を行わない（r10 M9・uploadCasePhoto と同旨）。 */
-  opts?: { skipAuthRedirect?: boolean },
+  /** onStatus: 201=新しく作成 / 200=同じ冪等キーの案件がすでにあった */
+  opts?: { skipAuthRedirect?: boolean; onStatus?: (status: number) => void },
 ): Promise<CaseOut> {
   return withTextGuard(() =>
     request("/cases", {
+      onStatus: opts?.onStatus,
       method: "POST",
       body: JSON.stringify({
         ...payload,
