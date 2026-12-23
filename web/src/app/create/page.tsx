@@ -1026,10 +1026,15 @@ export default function CreateCasePage() {
                 <Ic name="arrow" style={{ transform: "rotate(180deg)" }} />一覧へ戻る
               </button>
               <h2 className="step-title">品物の写真（{currentItemIndex + 1}点目）</h2>
-              <p className="step-desc">全方位・傷や汚れのアップを含めて撮影してください。写真は JPEG・PNG・WebP 形式に対応しています（iPhone で選べない場合は、設定の「カメラ」→「フォーマット」を「互換性優先」にしてください）。</p>
-              <p className="shoot-hint">
-                <b>撮る順番:</b> ①明るい場所で全体 → ②傷・汚れのアップ → ③ロゴ・型番・タグ → ④付属品（箱・リモコン・充電器）。家電は電源が入った状態も1枚。
-              </p>
+              {/* 続けて撮る2点目からは、説明を省いてすぐ撮れるようにする。 */}
+              {currentItemIndex === 0 ? (
+                <>
+                  <p className="step-desc">全方位・傷や汚れのアップを含めて撮影してください。写真は JPEG・PNG・WebP 形式に対応しています（iPhone で選べない場合は、設定の「カメラ」→「フォーマット」を「互換性優先」にしてください）。</p>
+                  <p className="shoot-hint">
+                    <b>撮る順番:</b> ①明るい場所で全体 → ②傷・汚れのアップ → ③ロゴ・型番・タグ → ④付属品（箱・リモコン・充電器）。家電は電源が入った状態も1枚。
+                  </p>
+                </>
+              ) : null}
               <div className="form-card">
                 <div className="field">
                   <span className="room-label" id="room-label">部屋</span>
