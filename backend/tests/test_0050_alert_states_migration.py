@@ -60,11 +60,12 @@ def test_0050_upgrade_and_downgrade(tmp_path, monkeypatch):
         get_settings.cache_clear()
 
 
-def test_0050_is_the_single_head_chained_from_0049():
+def test_0050_is_chained_from_0049_on_a_single_head():
+    # head そのものの固定は最新リビジョンのテスト（現在は test_0051_case_item_room_migration.py）が持つ。
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == [_REVISION]
+    assert len(script.get_heads()) == 1
     rev = script.get_revision(_REVISION)
     assert rev.down_revision == _DOWN_REVISION
     # 過去の alembic_version VARCHAR(32) 全断障害の再発防止ガード。

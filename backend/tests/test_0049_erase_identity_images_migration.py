@@ -157,7 +157,7 @@ def test_0049_is_chained_from_0048_on_a_single_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_alembic_config())
-    # head そのものの固定は最新リビジョンのテスト（現在は test_0050_alert_states_migration.py）が持つ。
+    # head そのものの固定は最新リビジョンのテスト（現在は test_0051_case_item_room_migration.py）が持つ。
     assert len(script.get_heads()) == 1
     rev = script.get_revision(_REVISION)
     assert rev.down_revision == _DOWN_REVISION
