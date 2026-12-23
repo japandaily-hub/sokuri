@@ -32,7 +32,7 @@ export default function LegalPage() {
         {/* 日付表記は /terms・/privacy と同じ「最終改定」に統一する。/legal は制定日の
             確証が無いため制定・施行は記載しない（推測で日付を作らない）。本文（クーリング・
             オフ欄の文言・「カタヅケの利用料は0円」ブロック）を改稿した日に更新すること。 */}
-        <div className="doc-meta"><span className="nw-date">最終改定：2026年10月6日</span></div>
+        <div className="doc-meta"><span className="nw-date">最終改定：2026年12月23日</span></div>
 
         {/* 目次（ラウンド5 指摘 12）: /terms・/privacy と同じ構えで本文の手がかりを置く。
             ペルソナ第10周: 位置を h1・改定日の直後へ（/privacy と同じ順。冒頭の注記 .doc-lead より前）。 */}
@@ -203,7 +203,7 @@ export default function LegalPage() {
             <tr>
               <th>業者向けの料金</th>
               <td>
-                登録業者向けの料金・契約条件は、業者登録のお申し込み後に個別にご案内します（本ページには掲載していません）。
+                オープニングキャンペーン中は、カタヅケの利用料は無料です。終了後は、業者の方からプラットフォーム利用料をいただく予定です。金額などの条件は、適用する前に登録業者へ個別にご案内します。
                 <br />
                 <span className="note">
                   ※ ユーザー（出品者）がカタヅケに支払う利用料は無料です。

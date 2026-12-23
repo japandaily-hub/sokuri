@@ -3,7 +3,7 @@
 /**
  * 案件作成フロー（4 STEP・新デザイン）。
  * STEP1 写真 → STEP2 利用目的 → STEP3 住居情報 → STEP4 確認送信。
- * STEP1 は「品物ごとに撮影→アルバムとして確定→次の品物を追加」を繰り返す albums フローと、
+ * STEP1 は「部屋を選ぶ→品物ごとに撮影→次の品物」を繰り返し、一軒分を1つのアルバムにする albums フローと、
  * 従来通りの「まとめて撮る」フラット撮影（loose）の 2 系統を list/shoot のモード遷移で提供する。
  * バックエンド契約: POST /cases に items（品物アルバム, 任意）と photos（フラット, 必須）を両方送る。
  * 既存の配線を完全維持: useToken / uploadCasePhoto ループ / createCase → /cases/{id}?created=1。
@@ -17,6 +17,16 @@ import { Ic, type IcName } from "@/components/kdz/Icons";
 import { KdzLogo } from "@/components/kdz/Logo";
 import { useToken } from "@/components/kdz/Ui";
 import { createCase, uploadCasePhoto, toDisplayMessage, createTimeoutSignal, KdzApiError, KdzNetworkError, MAX_PHOTO_UPLOAD_BYTES } from "@/lib/katadzuke-api";
+import {
+  CASE_PHOTO_LIMIT,
+  ITEM_LIMIT,
+  ITEM_PHOTO_LIMIT,
+  ROOMS,
+  groupByRoom,
+  itemNumbers,
+  roomsNotShot,
+  type Room,
+} from "@/lib/rooms";
 import { CASE_PURPOSES } from "@/lib/case-labels";
 import { clearAllUserLocalState, userScopedStorageKey } from "@/lib/user-local-state";
 import { resolveCreateAuthAction } from "@/lib/create-session";
@@ -38,14 +48,7 @@ const PREFECTURES = ["東京都", "神奈川県", "埼玉県", "千葉県"] as c
 const HOUSING_TYPES = ["一戸建て", "マンション", "アパート", "その他"] as const;
 const FLOOR_PLANS = ["1R/1K", "1DK/1LDK", "2K/2DK", "2LDK", "3LDK", "4LDK以上"] as const;
 
-/** 案件全体の写真上限（items 内 + loose 合計、バックエンド契約に合わせる）。 */
-const CASE_PHOTO_LIMIT = 150;
-/** 品物1点あたりの写真上限。 */
-const ITEM_PHOTO_LIMIT = 12;
-/** 品物数の上限。 */
-const ITEM_LIMIT = 30;
-
-/** 撮影のコツ（表示のみ）。撮影完了の前提となる確認レ点は `${itemId}:confirm` キーで checkedHints に持つ（APIには送らない）。 */
+/** 撮影のコツ（表示のみ）。 */
 const HINT_ITEMS: { key: string; icon: IcName; label: string }[] = [
   { key: "angles", icon: "scan", label: "全方位（正面・背面・側面・底面など）から撮る" },
   { key: "damage", icon: "zoom", label: "傷・汚れ・色あせ・凹みも隠さずアップで撮る" },
@@ -71,7 +74,7 @@ const DRAFT_DEFAULTS: CreateDraft = {
 
 type DraftPhoto = { id: string; file: File; sourceKey: string; previewUrl: string; uploadedKey?: string };
 
-type DraftItem = { id: string; name: string; photos: DraftPhoto[] };
+type DraftItem = { id: string; name: string; room: Room; photos: DraftPhoto[] };
 type Step1Mode = { kind: "list" } | { kind: "shoot"; itemId: string };
 
 /** 案件作成フロー内でのみ使う軽量な一意ID（サーバーには送らない）。 */
@@ -90,7 +93,10 @@ export default function CreateCasePage() {
   const [items, setItems] = useState<DraftItem[]>([]);
   const [loosePhotos, setLoosePhotos] = useState<DraftPhoto[]>([]);
   const [showLooseSection] = useState(false);
-  const [checkedHints, setCheckedHints] = useState<Set<string>>(new Set());
+  /** 続けて撮るときに引き継ぐ部屋（最後に選んだ部屋）。 */
+  const [currentRoom, setCurrentRoom] = useState<Room>(ROOMS[0]);
+  /** 確認画面の「まるごと登録した」のチェック。品物や写真を足したら、確かめ直してもらう。 */
+  const [wholeHouseConfirmed, setWholeHouseConfirmed] = useState(false);
   const looseInputRef = useRef<HTMLInputElement>(null);
   const itemInputRef = useRef<HTMLInputElement>(null);
 
@@ -329,11 +335,24 @@ export default function CreateCasePage() {
   const currentItemIndex = mode.kind === "shoot" ? items.findIndex((it) => it.id === mode.itemId) : -1;
   const currentItem = currentItemIndex >= 0 ? items[currentItemIndex] : undefined;
 
-  function addNewItem() {
+  function addNewItem(room: Room) {
     if (items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT) return;
     const id = makeId();
-    setItems((prev) => [...prev, { id, name: "", photos: [] }]);
+    setItems((prev) => [...prev, { id, name: "", room, photos: [] }]);
     setMode({ kind: "shoot", itemId: id });
+    setWholeHouseConfirmed(false);
+  }
+
+  /** いまの品物を仕上げて、同じ部屋の次の品物へ進む。 */
+  function shootNextItem(room: Room) {
+    setCurrentRoom(room);
+    addNewItem(room);
+    window.scrollTo({ top: 0 });
+  }
+
+  function changeRoom(itemId: string, room: Room) {
+    setCurrentRoom(room);
+    setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, room } : it)));
   }
 
   function editItem(itemId: string) {
@@ -341,6 +360,7 @@ export default function CreateCasePage() {
   }
 
   function deleteItem(itemId: string) {
+    setWholeHouseConfirmed(false);
     setItems((prev) => {
       const target = prev.find((it) => it.id === itemId);
       target?.photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
@@ -369,6 +389,7 @@ export default function CreateCasePage() {
   }
 
   function removePhotoFromItem(itemId: string, photoId: string) {
+    setWholeHouseConfirmed(false);
     setItems((prev) =>
       prev.map((it) => {
         if (it.id !== itemId) return it;
@@ -395,6 +416,7 @@ export default function CreateCasePage() {
     );
     const rejected: { name: string; reason: string }[] = [];
     preparingRef.current = true;
+    setWholeHouseConfirmed(false);
     setError(null);
     setPreparing({ done: 0, total: accepted.length });
     try {
@@ -449,16 +471,6 @@ export default function CreateCasePage() {
       const target = prev.find((p) => p.id === photoId);
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((p) => p.id !== photoId);
-    });
-  }
-
-  function toggleHint(itemId: string, hintKey: string) {
-    const key = `${itemId}:${hintKey}`;
-    setCheckedHints((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
     });
   }
 
@@ -592,22 +604,24 @@ export default function CreateCasePage() {
   }
 
   async function submit() {
-    if (!token || contentHidden) return;
+    if (!token || contentHidden || !wholeHouseConfirmed) return;
     setSubmitting(true);
     setError(null);
     setAccountSuspended(false);
     // S-1: 失敗した段階（写真の送信 or 出品内容の送信）を文言に反映するための印。
     let submitPhase: "upload" | "submit" = "upload";
     try {
-      const itemPayloads: { name?: string; sort_order: number; photos: { storage_key: string; sort_order: number }[] }[] = [];
+      const itemPayloads: { name?: string; room: Room; sort_order: number; photos: { storage_key: string; sort_order: number }[] }[] = [];
 
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
+      // 業者が部屋ごとに見られるよう、部屋の順に並べて送る。
+      const orderedItems = groupByRoom(items).flatMap((group) => group.items);
+      for (let i = 0; i < orderedItems.length; i++) {
+        const item = orderedItems[i];
         if (item.photos.length === 0) continue;
         const photoPayloads: { storage_key: string; sort_order: number }[] = [];
         for (let j = 0; j < item.photos.length; j++) {
           const photo = item.photos[j];
-          setProgress(`品物 ${i + 1}/${items.length} の写真をアップロード中… (${j + 1}/${item.photos.length})`);
+          setProgress(`品物 ${i + 1}/${orderedItems.length} の写真をアップロード中… (${j + 1}/${item.photos.length})`);
           let key = photo.uploadedKey;
           if (stopIfHidden()) return;
           if (!key) {
@@ -625,7 +639,7 @@ export default function CreateCasePage() {
           }
           photoPayloads.push({ storage_key: key, sort_order: j });
         }
-        itemPayloads.push({ name: item.name.trim() || undefined, sort_order: i, photos: photoPayloads });
+        itemPayloads.push({ name: item.name.trim() || undefined, room: item.room, sort_order: i, photos: photoPayloads });
       }
 
       const loosePayloads: { storage_key: string; sort_order: number }[] = [];
@@ -738,6 +752,8 @@ export default function CreateCasePage() {
   }
 
   const isEmptyStep1 = items.length === 0 && loosePhotos.length === 0;
+  const unshotRooms = roomsNotShot(items);
+  const numbers = itemNumbers(items);
   const looseVisible = showLooseSection || loosePhotos.length > 0;
 
   return (
@@ -863,9 +879,9 @@ export default function CreateCasePage() {
           {/* STEP 1: 写真（list モード） */}
           {step === 0 && mode.kind === "list" && (
             <div>
-              <h2 className="step-title">片付けたい品物を撮影</h2>
+              <h2 className="step-title">一軒まるごと撮影</h2>
               <p className="step-desc">
-                品物を1点ずつ撮影し、撮った品物をまとめて1つのアルバムにします。業者はこのアルバム全体に買取総額で入札するので、品物ごとに写真がそろっているほど正確な見積もりにつながります（品物最大{ITEM_LIMIT}点・案件合計最大{CASE_PHOTO_LIMIT}枚）。
+                家の中の手放したい品物を、部屋ごとに1点ずつ撮っていきます。撮った品物は一軒分で1つのアルバムになり、業者はアルバム全体に買取総額で入札します（品物{ITEM_LIMIT}点・写真{CASE_PHOTO_LIMIT}枚まで）。
               </p>
               <div className="hint-banner" role="note">
                 <Ic name="pin" className="hint-ic" />
@@ -889,7 +905,7 @@ export default function CreateCasePage() {
                     />
                     <figcaption>まとめ撮りのイメージ（写真はイメージです）</figcaption>
                   </figure>
-                  <button type="button" className="item-empty-cta" onClick={addNewItem}>
+                  <button type="button" className="item-empty-cta" onClick={() => addNewItem(currentRoom)}>
                     <span className="pd-ic"><Ic name="camera" /></span>
                     <span className="pd-title">＋ 最初の品物を撮影する</span>
                   </button>
@@ -897,8 +913,11 @@ export default function CreateCasePage() {
               ) : (
                 <>
                   {items.length > 0 && (
+                    groupByRoom(items).map((group) => (
+                    <section key={group.room} aria-label={group.room}>
+                    <h3 className="room-title">{group.room}<span>{group.items.length}点</span></h3>
                     <div className="item-list">
-                      {items.map((it, idx) => (
+                      {group.items.map((it) => (
                         <div className="item-card" key={it.id}>
                           <div className="item-card-thumb">
                             {it.photos[0] ? (
@@ -909,7 +928,7 @@ export default function CreateCasePage() {
                             )}
                           </div>
                           <div className="item-card-info">
-                            <p className="item-card-name">{it.name.trim() || `品物 ${idx + 1}`}</p>
+                            <p className="item-card-name">{it.name.trim() || `品物 ${numbers.get(it.id)}`}</p>
                             <p className="item-card-count">{it.photos.length} 枚</p>
                           </div>
                           <div className="item-card-actions">
@@ -919,13 +938,21 @@ export default function CreateCasePage() {
                         </div>
                       ))}
                     </div>
+                    </section>
+                    ))
                   )}
+
+                  {items.length > 0 && unshotRooms.length > 0 ? (
+                    <p className="unshot-rooms" role="note">
+                      まだ撮っていない部屋: {unshotRooms.join("、")}（手放す物がなければ、そのまま進めます）
+                    </p>
+                  ) : null}
 
                   <div className="item-list-actions">
                     <button
                       type="button"
                       className="btn-add-item"
-                      onClick={addNewItem}
+                      onClick={() => addNewItem(currentRoom)}
                       disabled={isPreparing || items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT}
                     >
                       <Ic name="camera" />＋ 品物を追加
@@ -971,9 +998,9 @@ export default function CreateCasePage() {
               <section className="shoot-guide" aria-labelledby="shoot-guide-title">
                 <h3 id="shoot-guide-title" className="sg-title">撮影の流れ</h3>
                 <ol className="sg-flow">
-                  <li><span className="sg-n">1</span><span>「最初の品物を撮影する」を押し、1つの品物を数枚撮る（全体 → 気になる部分のアップ → ロゴ・型番）</span></li>
-                  <li><span className="sg-n">2</span><span>「＋ 品物を追加」で次の品物も同じように撮る。撮った品物はすべて1つのアルバム（まとめ）に入ります</span></li>
-                  <li><span className="sg-n">3</span><span>全部そろったら「次へ」。業者は品物1点ずつではなく、このアルバム全体に買取総額で入札します</span></li>
+                  <li><span className="sg-n">1</span><span>「最初の品物を撮影する」を押し、部屋を選んで、1つの品物を数枚撮る（全体 → 気になる部分のアップ → ロゴ・型番）</span></li>
+                  <li><span className="sg-n">2</span><span>「次の品物を撮る」で同じ部屋の品物を続けて撮る。終わったら部屋を変えて、家の中をひと回りします</span></li>
+                  <li><span className="sg-n">3</span><span>家じゅう撮れたら「次へ」。一軒分が1つのアルバムになり、業者は全体に買取総額で入札します</span></li>
                 </ol>
                 <h3 className="sg-title">入札額が上がる5つのコツ</h3>
                 <ul className="sg-tips">
@@ -998,12 +1025,34 @@ export default function CreateCasePage() {
               <button type="button" className="step1-back-link" onClick={exitShoot} disabled={isPreparing}>
                 <Ic name="arrow" style={{ transform: "rotate(180deg)" }} />一覧へ戻る
               </button>
-              <h2 className="step-title">品物 {currentItemIndex + 1} の写真</h2>
-              <p className="step-desc">全方位・傷や汚れのアップを含めて撮影してください。写真は JPEG・PNG・WebP 形式に対応しています（iPhone で選べない場合は、設定の「カメラ」→「フォーマット」を「互換性優先」にしてください）。</p>
-              <p className="shoot-hint">
-                <b>撮る順番:</b> ①明るい場所で全体 → ②傷・汚れのアップ → ③ロゴ・型番・タグ → ④付属品（箱・リモコン・充電器）。家電は電源が入った状態も1枚。
-              </p>
+              <h2 className="step-title">品物の写真（{currentItemIndex + 1}点目）</h2>
+              {/* 続けて撮る2点目からは、説明を省いてすぐ撮れるようにする。 */}
+              {currentItemIndex === 0 ? (
+                <>
+                  <p className="step-desc">全方位・傷や汚れのアップを含めて撮影してください。写真は JPEG・PNG・WebP 形式に対応しています（iPhone で選べない場合は、設定の「カメラ」→「フォーマット」を「互換性優先」にしてください）。</p>
+                  <p className="shoot-hint">
+                    <b>撮る順番:</b> ①明るい場所で全体 → ②傷・汚れのアップ → ③ロゴ・型番・タグ → ④付属品（箱・リモコン・充電器）。家電は電源が入った状態も1枚。
+                  </p>
+                </>
+              ) : null}
               <div className="form-card">
+                <div className="field">
+                  <span className="room-label" id="room-label">部屋</span>
+                  <div className="room-chips" role="group" aria-labelledby="room-label">
+                    {ROOMS.map((room) => (
+                      <button
+                        key={room}
+                        type="button"
+                        className={`room-chip${currentItem.room === room ? " selected" : ""}`}
+                        aria-pressed={currentItem.room === room}
+                        onClick={() => changeRoom(currentItem.id, room)}
+                      >
+                        {room}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="unshot-rooms">いまいる部屋を選んでください。部屋の名前は、入札前の業者にも見えます。</p>
+                </div>
                 <div className="field">
                   <label htmlFor="itemName">
                     品物名<span className="opt">任意</span>
@@ -1068,15 +1117,6 @@ export default function CreateCasePage() {
                     <Link href="/photo-guide" className="pqh-more" target="_blank" rel="noopener noreferrer">
                       撮影のコツを詳しく見る<Ic name="arrow" />
                     </Link>
-                    {/* 撮影完了の前提となる確認（レ点なしでは「この品物の撮影を完了」を押せない） */}
-                    <label className="pqh-confirm">
-                      <input
-                        type="checkbox"
-                        checked={checkedHints.has(`${currentItem.id}:confirm`)}
-                        onChange={() => toggleHint(currentItem.id, "confirm")}
-                      />
-                      <span>品物の状態が正確に確認できる写真を撮影しました</span>
-                    </label>
                   </div>
                 </div>
 
@@ -1171,7 +1211,7 @@ export default function CreateCasePage() {
           {step === 3 && (
             <div>
               <h2 className="step-title">内容を確認</h2>
-              <p className="step-desc">この内容で出品します。送信すると、写真をもとに品物の説明が自動で作られ、登録業者へ公開されます。</p>
+              <p className="step-desc">この内容で出品します。送信すると、登録業者へ公開されます。一部の品物には、写真をもとにした説明が自動で付きます。品物名を入れておくと、業者に伝わりやすくなります。</p>
               <div className="form-card">
                 {[
                   [
@@ -1192,9 +1232,9 @@ export default function CreateCasePage() {
                 <div className="form-card">
                   <p className="confirm-item-list-title">品物一覧</p>
                   <ul className="confirm-item-list">
-                    {items.map((it, idx) => (
+                    {groupByRoom(items).flatMap((group) => group.items).map((it) => (
                       <li key={it.id}>
-                        {it.name.trim() || `品物 ${idx + 1}`}
+                        <span>{it.room}・{it.name.trim() || `品物 ${numbers.get(it.id)}`}</span>
                         <span className="confirm-item-list-count">{it.photos.length}枚</span>
                       </li>
                     ))}
@@ -1203,7 +1243,7 @@ export default function CreateCasePage() {
               )}
               <div className="hint-banner">
                 <Ic name="lock" className="hint-ic" />
-                <span>住所詳細・連絡先は業者決定まで開示されません。業者に見えるのは写真・品目・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみです。</span>
+                <span>住所詳細・連絡先は業者決定まで開示されません。業者に見えるのは写真・品目・撮った部屋・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみです。</span>
               </div>
               <div className="hint-banner">
                 <Ic name="camera" className="hint-ic" />
@@ -1217,6 +1257,15 @@ export default function CreateCasePage() {
                 <Ic name="clock" className="hint-ic" />
                 <span>送信後、写真をもとにした説明づくりは案件の画面で進みます（通常1〜2分）。この画面での待ち時間はありません。</span>
               </div>
+              <label className="pqh-confirm whole-house-confirm">
+                <input
+                  type="checkbox"
+                  checked={wholeHouseConfirmed}
+                  onChange={(e) => setWholeHouseConfirmed(e.target.checked)}
+                  disabled={submitting}
+                />
+                <span>家の中の手放したい品物をまるごと登録し、状態がわかる写真を撮りました。人の顔・書類・宛名は写っていません</span>
+              </label>
               {submitting && (
                 <div className="hint-banner" role="status">
                   <Ic name="clock" className="hint-ic" />
@@ -1235,22 +1284,37 @@ export default function CreateCasePage() {
         <div className="inner">
           {step === 0 && mode.kind === "shoot" ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-              <button
-                type="button"
-                className="btn-flow-next"
-                onClick={exitShoot}
-                disabled={isPreparing || !currentItem || currentItem.photos.length === 0 || !checkedHints.has(`${currentItem.id}:confirm`)}
-                title={currentItem && currentItem.photos.length > 0 && !checkedHints.has(`${currentItem.id}:confirm`) ? "「品物の状態が正確に確認できる写真を撮影しました」にチェックを入れてください" : undefined}
-              >
-                この品物の撮影を完了<Ic name="arrow" />
-              </button>
+              <div className="shoot-actions">
+                <button
+                  type="button"
+                  className="btn-flow-back"
+                  onClick={exitShoot}
+                  disabled={isPreparing || !currentItem || currentItem.photos.length === 0}
+                >
+                  撮影を終える
+                </button>
+                <button
+                  type="button"
+                  className="btn-flow-next"
+                  onClick={() => currentItem && shootNextItem(currentItem.room)}
+                  disabled={
+                    isPreparing ||
+                    !currentItem ||
+                    currentItem.photos.length === 0 ||
+                    items.length >= ITEM_LIMIT ||
+                    totalPhotoCount >= CASE_PHOTO_LIMIT
+                  }
+                >
+                  次の品物を撮る<Ic name="arrow" />
+                </button>
+              </div>
               {currentItem && currentItem.photos.length === 0 ? (
                 <p className="field-error" style={{ margin: 0 }} role="status">
                   写真を1枚以上追加してください
                 </p>
-              ) : currentItem && !checkedHints.has(`${currentItem.id}:confirm`) ? (
+              ) : items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT ? (
                 <p className="field-error" style={{ margin: 0 }} role="status">
-                  上の確認にチェックを入れると進めます
+                  上限（品物{ITEM_LIMIT}点・写真{CASE_PHOTO_LIMIT}枚）に達しました
                 </p>
               ) : null}
             </div>
@@ -1279,7 +1343,7 @@ export default function CreateCasePage() {
                   </button>
                 )
               ) : (
-                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting}>
+                <button type="button" className="btn-flow-next" onClick={submit} disabled={submitting || !wholeHouseConfirmed}>
                   {submitting ? (
                     <><span className="spinning">↻</span> {progress || "送信中…"}</>
                   ) : (

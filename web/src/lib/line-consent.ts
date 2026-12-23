@@ -88,7 +88,7 @@ export function lineConsentHint(state: LineAuthGateState): string | null {
  * backend の CURRENT_USER_TERMS_VERSION（app/schemas_katadzuke.py）と同じ値に揃える
  * （食い違うと backend は 409 `terms_version_outdated` で新規登録を止める。版数を送らない旧画面は現行版として記録して通す）。
  */
-export const USER_TERMS_VERSION = "2026-10-06";
+export const USER_TERMS_VERSION = "2026-12-23";
 
 /**
  * 同意の版数を運ぶ Cookie の名前（http＝ローカル開発の従来名）。

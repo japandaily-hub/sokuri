@@ -20,6 +20,7 @@ import { jstTodayIso } from "@/lib/visit-slots";
 import "./case-detail.css";
 import { CASE_PROGRESS_STEPS, buildHousingAttributes, resolveBidListState, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "@/lib/case-detail-view";
 import { formatPurposeLabel } from "@/lib/case-labels";
+import { CASE_PHOTO_LIMIT, ITEM_PHOTO_LIMIT } from "@/lib/rooms";
 import {
   Card,
   Notice,
@@ -77,10 +78,6 @@ const CONFIRM_DISMISS_LABEL = "やめる";
 
 /** 品物一覧で最初から見せる件数（見本 v12）。それ以降は「ほか N 点を見る」で開く。 */
 const CD_ITEMS_PREVIEW = 4;
-
-/** 写真の上限（backend/app/core/limits.py と同じ値）。 */
-const ITEM_PHOTO_LIMIT = 12;
-const CASE_PHOTO_LIMIT = 150;
 
 /** window.confirm の代わりに表示する ConfirmModal の内容（r8-fix-frontend）。
  *  r10-M8 是正: 取り下げ・キャンセルの理由入力は window.prompt をやめ、withReason/reasonRequired で
@@ -854,6 +851,7 @@ export default function UserCaseDetailPage() {
                   <div className="cd-item__row">
                     {/* サムネイルは置かない: 写真は下の一覧で常に全件見せる（同じ写真を二重に出さない） */}
                     <span className="cd-item__name">{album.title ?? "写真"}</span>
+                    {album.room ? <span className="cd-item__cat">{album.room}</span> : null}
                     {album.condition ? (
                       <span className="cd-item__cat">{CASE_ITEM_CONDITION_LABEL[album.condition] ?? album.condition}</span>
                     ) : null}
@@ -982,6 +980,8 @@ export default function UserCaseDetailPage() {
                   <img
                     src={photoSrc(p.url)}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="aspect-square w-full rounded-kdz border border-kdz-line object-cover"
                   />
                   {canEditCase ? (

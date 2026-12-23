@@ -292,6 +292,7 @@ class ItemAnalysisInput:
 
     name: str | None
     photo_refs: list[RawPhotoRef]
+    room: str | None = None
 
 
 @dataclass
@@ -367,7 +368,7 @@ async def _analyze_items_with_budget(
     """商品ごとのGemini呼び出しを、1案件あたり ``_MAX_GEMINI_CALLS_PER_CASE`` 回の
     予算内で Round1/Round2 に分けて実行する。
 
-    Round1: 全商品に代表写真（1枚目）を割り当てる（商品数が予算以下なら全商品が
+    Round1: 全商品に代表写真（1枚目）を、部屋が偏らない順に割り当てる（商品数が予算以下なら全商品が
     必ず1回は解析される）。
     Round2: 残予算を sort_order 順（= items の並び順。呼び出し元でサーバ側の
     配列インデックスに正規化済み）に2枚目へ割り当てる。
@@ -379,7 +380,16 @@ async def _analyze_items_with_budget(
     allocated: list[list[RawPhotoRef]] = [[] for _ in items]
     budget = _MAX_GEMINI_CALLS_PER_CASE
 
-    for i, item in enumerate(items):
+    # 品物は部屋の順に並ぶため、並び順のまま配ると最初の部屋だけで予算を使い切る。
+    # 各部屋の1点目 → 2点目 …の順に配り、説明を家全体へ散らす（部屋の指定が無ければ並び順のまま）。
+    seen_in_room: dict[str | None, int] = {}
+    room_rank: list[int] = []
+    for item in items:
+        room_rank.append(seen_in_room.get(item.room, 0))
+        seen_in_room[item.room] = room_rank[-1] + 1
+
+    for i in sorted(range(len(items)), key=room_rank.__getitem__):
+        item = items[i]
         if budget <= 0:
             break
         if item.photo_refs:

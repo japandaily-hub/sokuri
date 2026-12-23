@@ -39,7 +39,7 @@ const COMPARE: { k: string; good: string; bad: string }[] = [
 
 /** 撮影の手順（3ステップ）。ペルソナ第7周: 難しい言葉は初出に括弧で言い換えを添えた。
     ペルソナ第9周: 旧 01（明るい場所）・02（1点ずつ全体）・05（傷・汚れ）は冒頭の THREE に統合した（6 → 3 ステップ）。
-    枚数の上限（1点12枚・1回150枚）は枠の札をやめ、手順の見出し直下の注記1行にした。 */
+    枚数の上限（1点12枚・1回300枚）は枠の札をやめ、手順の見出し直下の注記1行にした。 */
 const STEPS: { h: string; p: string; tip: string; photo?: { src: string; alt: string } }[] = [
   {
     h: "正面だけでなく全方位から撮る",
@@ -251,7 +251,7 @@ export default function PhotoGuidePage() {
             </div>
 
             {/* 枠の札（.limit-chip）は押せるボタンに見えたため廃止し、本文の注記1行にした（ペルソナ第9周） */}
-            <p className="pg-note pg-limit">写真は1点につき12枚まで、1回の出品につき150枚まで載せられます。</p>
+            <p className="pg-note pg-limit">写真は1点につき12枚まで、1回の出品につき300枚まで載せられます。</p>
 
             <ol className="shoot-steps">
               {STEPS.map((s, i) => (

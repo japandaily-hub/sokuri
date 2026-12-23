@@ -212,6 +212,7 @@ async def _load_case_analysis_input(case_id: uuid.UUID) -> _CaseAnalysisInput | 
                 ItemAnalysisInput(
                     name=item.name,
                     photo_refs=[(p.storage_key, p.url) for p in item.photos],
+                    room=item.room,
                 )
                 for item in case.items
             ],
@@ -549,7 +550,7 @@ async def create_case(
     # CasePhoto.item 関係は foreign_keys=[case_item_id] に限定しているため
     # case_id はここで case.photos 経由の関係が単独で管理し、競合しない。
     for item_idx, item_in in enumerate(body.items):
-        item = CaseItem(name=item_in.name, sort_order=item_idx)
+        item = CaseItem(name=item_in.name, room=item_in.room, sort_order=item_idx)
         for photo_idx, photo_in in enumerate(item_in.photos):
             if not storage.is_valid_key(photo_in.storage_key):
                 raise HTTPException(

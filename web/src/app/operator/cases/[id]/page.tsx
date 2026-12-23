@@ -376,7 +376,7 @@ export default function OperatorCaseDetailPage() {
             <div className="op-card" key={album.id ?? "unassigned"}>
               {album.title ? (
                 <div className="op-album-head">
-                  <h2>{album.title}</h2>
+                  <h2>{album.room ? `${album.room}・${album.title}` : album.title}</h2>
                   {album.condition ? (
                     <span className="status-chip negotiating">
                       {CASE_ITEM_CONDITION_LABEL[album.condition] ?? album.condition}
@@ -393,6 +393,8 @@ export default function OperatorCaseDetailPage() {
                   <img
                     src={photoSrc(p.url)}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     key={p.id}
                     onError={(e) => {
                       // 決定1: 写真取得が403等で失敗した場合は壊れた画像アイコンを出さず空表示にする。
