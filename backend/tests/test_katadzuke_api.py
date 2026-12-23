@@ -353,11 +353,10 @@ async def test_endpoints_require_auth_401(client: AsyncClient):
 # ──────────────────────────── 案件 + マスキング ────────────────────────────
 
 
-async def test_create_case_has_ai_summary_and_photos(client: AsyncClient):
+async def test_create_case_has_photos_and_address(client: AsyncClient):
     token = await _signup_user(client)
     case = await _create_case(client, token)
     assert case["status"] == "open"
-    assert case["ai_summary"]
     assert len(case["photos"]) == 2
     assert case["address_detail"] == "桜丘1-2-3 メゾン桜 101号室"
 

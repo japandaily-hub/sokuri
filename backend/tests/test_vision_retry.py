@@ -2,7 +2,7 @@
 
 複数ユーザー同時アクセス時のバースト平準化（プロセス全体Semaphore）と、
 429/5xx の一時障害からの自動回復（指数バックオフ+ジッタのリトライ）を検証する。
-test_summary.py と同様、Gemini クライアントは monkeypatch で差し替える
+test_item_naming.py と同様、Gemini クライアントは monkeypatch で差し替える
 （本物のAPIキー・ネットワーク通信は使わない）。
 """
 
@@ -162,61 +162,6 @@ async def test_non_retryable_400_reraises_immediately_without_retry(
     assert excinfo.value is client_error
     assert generate_content.await_count == 1
     _no_real_sleep.assert_not_awaited()
-
-
-async def test_retry_exhaustion_maps_to_503_via_analyze_endpoint(
-    monkeypatch: pytest.MonkeyPatch, db_session
-):
-    """/analyze の503マッピング（analyze.py）が、リトライ上限到達後も従来通り機能する。
-
-    test_api.py と同じ dependency override パターン（in-memory SQLite の
-    db_session を注入）で /analyze エンドポイントを実際に叩く。
-    """
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from app.api.v1.router import api_router
-    from app.db.session import get_session
-
-    persistent_error = _api_error(500)
-    generate_content = AsyncMock(side_effect=persistent_error)
-    _patch_genai_client(monkeypatch, generate_content)
-
-    app = FastAPI()
-
-    async def override_session():
-        yield db_session
-
-    app.dependency_overrides[get_session] = override_session
-    app.include_router(api_router, prefix="/api/v1")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        # /analyze は認証必須（R3-operator ADD-1対応）のため、テスト用ユーザーで認証する。
-        signup_res = await client.post(
-            "/api/v1/auth/signup",
-            json={"agreed_terms": True, 
-                "email": "vision-retry-analyze@example.com",
-                "password": "password123",
-                "name": "テスト太郎",
-            },
-        )
-        assert signup_res.status_code == 201, signup_res.text
-        token = signup_res.json()["access_token"]
-
-        response = await client.post(
-            "/api/v1/analyze",
-            json={"base_image": _DUMMY_BASE_IMAGE},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-
-    assert response.status_code == 503
-    # security review M-4対応: Gemini の生例外メッセージではなく固定文言を返す
-    # （内部エンドポイント情報等の漏洩防止。詳細はサーバーログにのみ残す）。
-    assert response.json()["detail"] == (
-        "AI サービスが一時的に利用できません。時間をおいて再度お試しください。"
-    )
 
 
 async def test_gemini_max_retries_zero_boundary_immediate_raise(

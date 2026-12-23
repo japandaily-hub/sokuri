@@ -13,7 +13,6 @@ from app.api.request_char_guard import reject_unsafe_request_chars
 # Phase 2 復旧時は: alembic 0003 を再有効化 + 下の import/include をアンコメント。
 # from app.api.v1.endpoints.albums import router as albums_router
 from app.api.v1.endpoints.admin import router as admin_router
-from app.api.v1.endpoints.analyze import router as analyze_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.bids import router as bids_router
 from app.api.v1.endpoints.case_items import router as case_items_router
@@ -43,7 +42,8 @@ api_router = APIRouter(
     ]
 )
 # ── カタヅケ既存 ──────────────────────────────────────────────────
-api_router.include_router(analyze_router, tags=["Analyze"])
+# NOTE: /analyze（写真から状態と相場を推定）は 2026-12-23 に閉じた。AI の用途を品物の名前づけだけに
+# 絞ったため（web からの呼び出し元も無い）。実装ファイル endpoints/analyze.py は残置（削除は承認待ち）。
 # NOTE: 旧 AssetWise の査定 API（/estimate・/assessments/*）は 2026-09-27 に撤去した。
 # 認証・回数制限の無い書き込み口で、web からの呼び出し元も本番の利用も無かったため。
 # DB テーブルは残置。

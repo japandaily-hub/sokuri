@@ -1,4 +1,4 @@
-import type { CaseMasked } from "./katadzuke-api";
+import type { CaseItemOut, CaseMasked } from "./katadzuke-api";
 
 /**
  * /create の目的選択肢。
@@ -35,9 +35,19 @@ export function formatPurposeLabel(
 }
 
 /**
+ * 見出しが AI の付けた名前か。以前の編集画面は AI の名前を入力欄に入れていたため、そのまま保存された
+ * （AI の名前と同じ）ものも AI の名前として扱う。
+ */
+export function isAutoNamed(item: Pick<CaseItemOut, "name" | "ai_detected_name">): boolean {
+  const name = item.name?.trim();
+  const aiName = item.ai_detected_name?.trim();
+  return Boolean(aiName) && (!name || name === aiName);
+}
+
+/**
  * 案件カードの見出しに使う品目の要約ラベル。
  * 業者にとって案件IDのハッシュ（例: "c39c499a"）は意味を持たないため、
- * 商品アルバムの名前（無ければAI検出名）を先頭2件＋残り件数で表す。
+ * 商品アルバムの名前（無ければAIが付けた名前に「（自動）」を添えたもの）を先頭2件＋残り件数で表す。
  * 品目情報が無い場合は null を返し、呼び出し側でフォールバックする。
  */
 export function caseItemsLabel(c: Pick<CaseMasked, "items" | "item_count">): string | null {
@@ -45,7 +55,10 @@ export function caseItemsLabel(c: Pick<CaseMasked, "items" | "item_count">): str
     .slice()
     .sort((a, b) => a.sort_order - b.sort_order);
   const names = items
-    .map((it) => (it.name ?? it.ai_detected_name ?? "").trim())
+    .map((it) => {
+      const name = it.name?.trim() || it.ai_detected_name?.trim() || "";
+      return name && isAutoNamed(it) ? `${name}（自動）` : name;
+    })
     .filter((n) => n.length > 0);
   const total = Math.max(c.item_count ?? 0, items.length);
   if (names.length === 0) return total > 0 ? `品物 ${total} 点` : null;

@@ -299,29 +299,6 @@ async def test_upload_returns_503_when_all_slots_are_busy(client, monkeypatch):
     assert r.headers["retry-after"] == "10"
 
 
-async def test_analyze_waits_for_ai_without_connection_and_times_out(
-    client, pool_engine, monkeypatch
-):
-    import asyncio
-
-    from app.api.v1.endpoints import analyze
-
-    seen: list[int] = []
-
-    async def _slow(_image: str) -> None:
-        seen.append(pool_engine.pool.checkedout())
-        await asyncio.sleep(5)
-
-    monkeypatch.setattr(analyze, "analyze_image", _slow)
-    monkeypatch.setattr(analyze, "_ANALYZE_DEADLINE_SEC", 0.05)
-    user = await _signup_user(client)
-    r = await client.post(
-        "/api/v1/analyze", json={"base_image": "data:image/jpeg;base64,AAAA"}, headers=_auth(user)
-    )
-    assert r.status_code == 503, r.text
-    assert seen == [0]
-
-
 async def test_add_item_photo_checks_storage_without_connection_and_after_authz(
     client, pool_engine, monkeypatch
 ):

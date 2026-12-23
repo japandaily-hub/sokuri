@@ -305,6 +305,23 @@ async def test_storage_read_bytes_via_r2_raises_storage_unavailable(
         await storage.read_bytes(key)
 
 
+async def test_storage_read_bytes_cut_off_midway_raises_storage_unavailable(
+    patched_r2_backend: R2Backend, fake_client: FakeR2Client, monkeypatch: pytest.MonkeyPatch
+):
+    """本文の受信中に切れても、呼び出し元が扱える StorageUnavailableError になる。"""
+    from botocore.exceptions import ReadTimeoutError
+
+    class _CutOffBody:
+        def read(self) -> bytes:
+            raise ReadTimeoutError(endpoint_url="https://r2.example")
+
+    monkeypatch.setattr(
+        fake_client, "get_object", lambda **_kw: {"Body": _CutOffBody(), "ContentType": "image/jpeg"}
+    )
+    with pytest.raises(StorageUnavailableError):
+        await storage.read_bytes("cccccccccccccccccccccccccccccccc.jpg")
+
+
 # ──────────────────────────── バケット誤設定・認証エラーの誤分類防止 ────────────────────────────
 #
 # security review 2回目レビュー指摘対応（Low）: NoSuchBucket / AccessDenied は

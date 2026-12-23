@@ -1211,7 +1211,7 @@ export default function CreateCasePage() {
           {step === 3 && (
             <div>
               <h2 className="step-title">内容を確認</h2>
-              <p className="step-desc">この内容で出品します。送信すると、登録業者へ公開されます。一部の品物には、写真をもとにした説明が自動で付きます。品物名を入れておくと、業者に伝わりやすくなります。</p>
+              <p className="step-desc">この内容で出品します。送信すると、登録業者へ公開されます。名前を入れていない品物には、写真をもとに名前が自動で付きます。あとから直せます。</p>
               <div className="form-card">
                 {[
                   [
@@ -1248,14 +1248,14 @@ export default function CreateCasePage() {
               <div className="hint-banner">
                 <Ic name="camera" className="hint-ic" />
                 <span>
-                  写真は、品物の説明を自動で作るためにGoogle（米国）のAIサービスへ送られます（位置情報は取り除きます）。人の顔・書類・宛名などが写っていないかご確認ください。詳しくは
+                  名前を入れていない品物の写真は、名前を自動で付けるためにGoogle（米国）のAIサービスへ送られます（位置情報は取り除きます）。人の顔・書類・宛名などが写っていないかご確認ください。詳しくは
                   <a href="/privacy" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a>
                   をご覧ください（別タブで開きます）。
                 </span>
               </div>
               <div className="hint-banner">
                 <Ic name="clock" className="hint-ic" />
-                <span>送信後、写真をもとにした説明づくりは案件の画面で進みます（通常1〜2分）。この画面での待ち時間はありません。</span>
+                <span>送信後、写真をもとにした名前づけは案件の画面で進みます（通常1〜2分）。この画面での待ち時間はありません。</span>
               </div>
               <label className="pqh-confirm whole-house-confirm">
                 <input

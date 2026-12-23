@@ -173,7 +173,10 @@ class R2Backend:
             raise StorageUnavailableError("R2 get_object に失敗しました") from exc
         except BotoCoreError as exc:
             raise StorageUnavailableError("R2 に接続できませんでした") from exc
-        body = response["Body"].read()
+        try:
+            body = response["Body"].read()
+        except BotoCoreError as exc:  # 本文の受信中の切断・時間切れ
+            raise StorageUnavailableError("R2 からの読み込みが途中で失敗しました") from exc
         content_type = response.get("ContentType")
         return body, content_type
 

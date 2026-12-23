@@ -35,7 +35,7 @@
 .op-head h1 { font-size: clamp(20px, 3vw, 26px); }
 .op-head p { font-size: 15px; color: var(--body-soft); margin-top: 4px; }
 
-/* 汎用カード（AI要約・写真グリッドの入れ物など） */
+/* 汎用カード（写真グリッドの入れ物など） */
 .op-card {
   background: var(--white);
   border: 1px solid var(--line);
@@ -72,11 +72,8 @@
 /* 未読メッセージ件数バッジ（取引一覧カード。r6-flow M-3 対応） */
 .status-chip.unread { background: var(--primary); color: var(--white); border: 1px solid var(--primary); }
 
-/* 案件詳細: AI要約 */
-.op-ai-summary { font-size: 15px; font-weight: 600; letter-spacing: .06em; color: var(--body-soft); margin-bottom: 6px; }
-.op-ai-summary + p { font-size: 15px; color: var(--body); line-height: 1.8; }
 
-/* 案件詳細: 商品アルバムカード（見出し + AIコンディションチップ + 要約） */
+/* 案件詳細: 商品アルバムカード（見出し + 状態チップ + 説明） */
 .op-album-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .op-album-head h2 { margin-bottom: 0; }
 .op-album-summary { font-size: 15px; color: var(--body-soft); line-height: 1.7; margin: 2px 0 10px; }

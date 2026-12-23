@@ -1,7 +1,7 @@
 """汎用テキスト無害化ユーティリティ — NFKC正規化・制御文字/Unicode双方向制御文字の除去、
 表示用自由記述欄の拒否検証、保存不能文字（NUL・孤立サロゲート）の検出。
 
-複数箇所（``services/summary.py`` の ``_safe_attr``、``schemas_katadzuke.py`` の
+複数箇所（``services/item_naming.py`` の ``_safe_attr``、``schemas_katadzuke.py`` の
 ``CaseItemIn.name`` バリデータ等）で共通に必要となる「表示前の最低限の無害化」
 処理をここに集約する（DRY。ロジックのズレ・改修漏れの防止）。
 

@@ -6,7 +6,7 @@ import re
 import unicodedata
 import uuid
 from datetime import date, datetime, timezone
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import (
     AfterValidator,
@@ -14,6 +14,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    ModelWrapValidatorHandler,
     StrictInt,
     ValidationInfo,
     field_validator,
@@ -557,7 +558,7 @@ def _sanitize_free_text(
     集約し、他フィールドからも再利用できるようにする）。
 
     - Unicode NFKC正規化 + 制御文字・双方向制御文字の除去
-      （summary.py の _safe_attr と同じロジックを text_sanitize.py に
+      （item_naming.py の _safe_attr と同じロジックを text_sanitize.py に
       共通化して再利用する）。
     - プラットフォーム外への直接連絡を誘導する電話番号・メールアドレス・
       URL の埋め込みは bids.py の入札メッセージと同様に拒否する
@@ -626,13 +627,30 @@ class CaseItemOut(BaseModel):
     room: str | None = None
     sort_order: int
     ai_detected_name: str | None
-    ai_condition: ItemCondition | None
-    ai_summary: str | None
-    # ユーザーが自ら編集したコンディション/説明（AI推定値の ai_condition/ai_summary
-    # とは別カラム。case.py の CaseItem 参照）。
+    # 出品者が自分で書いた状態・説明。以前の出品に残る AI の状態判定・説明（ai_condition /
+    # ai_summary 列）は、誰にも見せないため応答に含めない（2026-12-23）。
     user_condition: ItemCondition | None = None
     user_description: str | None = None
     photos: list[CasePhotoOut] = []
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _hide_ai_values(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """出品者が書いた物に見える AI の値と、出品者が直す前の AI の名前を伏せる。
+
+        以前の編集画面は AI の状態・説明を入力欄に入れていたため、そのまま保存した品物では
+        ``user_condition`` / ``user_description`` が AI の値と同じになっている。
+        """
+        out = handler(data)
+        if out.name and out.name != out.ai_detected_name:
+            out.ai_detected_name = None
+        ai_condition = getattr(data, "ai_condition", None)
+        if ai_condition is not None and out.user_condition == ai_condition:
+            out.user_condition = None
+        ai_summary = getattr(data, "ai_summary", None)
+        if ai_summary and out.user_description == normalize_and_strip_control_chars(ai_summary):
+            out.user_description = None
+        return out
 
 
 class CaseItemUpdateRequest(BaseModel):
@@ -792,10 +810,9 @@ class CaseOut(BaseModel):
     floor_plan: str | None
     floor_number: int | None
     has_elevator: bool | None
-    ai_summary: str | None
     # AI 解析の進捗（"pending" / "done" / "failed"）。案件作成は解析の完了を待たずに
     # 201 を返すため、フロントは "pending" の間 GET /cases/{id} をポーリングする
-    # （"failed" でも案件は有効。ai_summary には作成時のフォールバック文が入る）。
+    # （"failed" でも案件は有効。名前の無い品物は「品物 N」と表示する）。
     ai_status: str = "done"
     created_at: UtcDatetime
     photos: list[CasePhotoOut] = []
@@ -817,7 +834,6 @@ class CaseMaskedOut(BaseModel):
     floor_plan: str | None
     floor_number: int | None
     has_elevator: bool | None
-    ai_summary: str | None
     created_at: UtcDatetime
     photos: list[CasePhotoOut] = []
     items: list[CaseItemOut] = []

@@ -7,6 +7,7 @@
 
 import { signOut } from "next-auth/react";
 import { clearAllUserLocalState } from "./user-local-state";
+import { isAutoNamed } from "./case-labels";
 import { isProtectedRoutePath } from "./protected-routes";
 import { prepareDisplayText } from "./text-guard";
 import type { VisitTimeSlotValue } from "./visit-slots";
@@ -88,12 +89,11 @@ export interface CaseItemOut {
   /** 品物を撮った部屋。指定なし・以前の出品は null。 */
   room?: string | null;
   sort_order: number;
+  /** 出品者が名前を入れなかった品物に、AI が写真から付けた名前。 */
   ai_detected_name: string | null;
-  ai_condition: string | null;
-  ai_summary: string | null;
-  /** ユーザーが編集した状態（未編集時は null。表示上の実効値は ai_condition にフォールバックする）。 */
+  /** 出品者が書いた状態（未設定は null）。 */
   user_condition: string | null;
-  /** ユーザーが編集した説明文（未編集時は null。表示上の実効値は ai_summary にフォールバックする）。 */
+  /** 出品者が書いた説明文（未設定は null）。 */
   user_description: string | null;
   photos: CasePhoto[];
 }
@@ -142,11 +142,10 @@ export interface CaseOut {
   floor_plan: string | null;
   floor_number: number | null;
   has_elevator: boolean | null;
-  ai_summary: string | null;
   /**
-   * AI 解析の進捗。案件作成は解析の完了を待たずに応答するため、"pending" の間は
-   * GET /cases/{id} を3秒間隔でポーリングする（最大3分）。"failed" でも案件自体は有効で、
-   * ai_summary には作成時のフォールバック文が入る。未対応の古いレスポンスとの互換のため
+   * AI 解析（品物の名前づけ）の進捗。案件作成は解析の完了を待たずに応答するため、"pending" の間は
+   * GET /cases/{id} を3秒間隔でポーリングする（最大3分）。"failed" でも案件自体は有効。
+   * 未対応の古いレスポンスとの互換のため
    * 省略時は "done" 相当として扱うこと。
    */
   ai_status: "pending" | "done" | "failed";
@@ -170,7 +169,6 @@ export interface CaseMasked {
   floor_plan: string | null;
   floor_number: number | null;
   has_elevator: boolean | null;
-  ai_summary: string | null;
   created_at: string;
   photos: CasePhoto[];
   bid_count: number;
@@ -2474,14 +2472,13 @@ export function toDisplayMessage(err: unknown, fallback?: string): string {
 export type CaseAlbum = {
   id: string | null;
   title: string | null;
-  aiDetectedName?: string | null;
-  aiCondition?: string | null;
-  aiSummary?: string | null;
-  /** 表示用の実効値（user_condition ?? ai_condition）。ユーザー編集を優先して見せる。 */
+  /** 見出しが、AI が写真から付けた名前か（出品者が付けた名前と区別して見せる）。 */
+  autoNamed?: boolean;
+  /** 出品者が書いた状態。 */
   condition?: string | null;
   /** 品物を撮った部屋。 */
   room?: string | null;
-  /** 表示用の実効値（user_description ?? ai_summary）。ユーザー編集を優先して見せる。 */
+  /** 出品者が書いた説明。 */
   description?: string | null;
   photos: CasePhoto[];
 };
@@ -2500,11 +2497,9 @@ export function toAlbums(c: { items?: CaseItemOut[]; photos: CasePhoto[] }): Cas
     id: item.id,
     room: item.room,
     title: (item.name?.trim() || item.ai_detected_name?.trim() || `品物 ${i + 1}`),
-    aiDetectedName: item.ai_detected_name,
-    aiCondition: item.ai_condition,
-    aiSummary: item.ai_summary,
-    condition: item.user_condition ?? item.ai_condition,
-    description: item.user_description ?? item.ai_summary,
+    autoNamed: isAutoNamed(item),
+    condition: item.user_condition,
+    description: item.user_description,
     photos: item.photos,
   }));
 
