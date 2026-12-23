@@ -854,6 +854,7 @@ export default function UserCaseDetailPage() {
                   <div className="cd-item__row">
                     {/* サムネイルは置かない: 写真は下の一覧で常に全件見せる（同じ写真を二重に出さない） */}
                     <span className="cd-item__name">{album.title ?? "写真"}</span>
+                    {album.room ? <span className="cd-item__cat">{album.room}</span> : null}
                     {album.condition ? (
                       <span className="cd-item__cat">{CASE_ITEM_CONDITION_LABEL[album.condition] ?? album.condition}</span>
                     ) : null}

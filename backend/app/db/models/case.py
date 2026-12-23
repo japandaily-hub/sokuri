@@ -186,6 +186,8 @@ class CaseItem(Base, TimestampMixin):
         Uuid, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str | None] = mapped_column(String(64))
+    # 品物を撮った部屋（画面の選択肢から選ぶ短い札）。NULL は指定なし（既存の出品を含む）。
+    room: Mapped[str | None] = mapped_column(String(16))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     ai_detected_name: Mapped[str | None] = mapped_column(String(64))
     # ItemCondition を ORM 型として再利用するが、DDL は native_enum=False

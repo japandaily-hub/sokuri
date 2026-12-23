@@ -85,6 +85,8 @@ export interface CasePhoto {
 export interface CaseItemOut {
   id: string;
   name: string | null;
+  /** 品物を撮った部屋。指定なし・以前の出品は null。 */
+  room?: string | null;
   sort_order: number;
   ai_detected_name: string | null;
   ai_condition: string | null;
@@ -112,9 +114,10 @@ export interface CaseCreatePayload {
   floor_plan?: string | null;
   floor_number?: number | null;
   has_elevator?: boolean | null;
-  /** 商品ごとにまとめる場合の内訳。既存の photos（フラット）と併用可（合計20枚まで）。 */
+  /** 商品ごとにまとめる場合の内訳。既存の photos（フラット）と併用可。 */
   items?: {
     name?: string;
+    room?: string;
     sort_order: number;
     photos: { storage_key: string; sort_order: number }[];
   }[];
@@ -2476,6 +2479,8 @@ export type CaseAlbum = {
   aiSummary?: string | null;
   /** 表示用の実効値（user_condition ?? ai_condition）。ユーザー編集を優先して見せる。 */
   condition?: string | null;
+  /** 品物を撮った部屋。 */
+  room?: string | null;
   /** 表示用の実効値（user_description ?? ai_summary）。ユーザー編集を優先して見せる。 */
   description?: string | null;
   photos: CasePhoto[];
@@ -2493,6 +2498,7 @@ export function toAlbums(c: { items?: CaseItemOut[]; photos: CasePhoto[] }): Cas
 
   const albums: CaseAlbum[] = items.map((item, i) => ({
     id: item.id,
+    room: item.room,
     title: (item.name?.trim() || item.ai_detected_name?.trim() || `品物 ${i + 1}`),
     aiDetectedName: item.ai_detected_name,
     aiCondition: item.ai_condition,

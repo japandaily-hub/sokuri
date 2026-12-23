@@ -581,10 +581,27 @@ def _sanitize_free_text(
     return text
 
 
+# 品物を撮った部屋。web の出品画面（web/src/lib/rooms.ts の ROOMS）と同じ並び・同じ値にする。
+# 自由入力にすると氏名などが業者に見えうるため、選択肢だけを受け付ける。
+CaseItemRoom = Literal[
+    "リビング",
+    "台所",
+    "寝室",
+    "子ども部屋",
+    "和室",
+    "洗面所・浴室",
+    "玄関",
+    "押し入れ・物置",
+    "ベランダ・庭",
+    "その他",
+]
+
+
 class CaseItemIn(BaseModel):
     """案件作成時に指定する商品（アルバム）1件分の入力。"""
 
     name: str | None = Field(default=None, max_length=64)
+    room: CaseItemRoom | None = None
     sort_order: int = 0
     # 0枚（写真の紐づいていない商品アルバム）は成立しないユースケースのため
     # min_length=1 を必須にする（security review 指摘対応）。
@@ -606,6 +623,7 @@ class CaseItemOut(BaseModel):
 
     id: uuid.UUID
     name: str | None
+    room: str | None = None
     sort_order: int
     ai_detected_name: str | None
     ai_condition: ItemCondition | None

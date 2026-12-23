@@ -255,16 +255,31 @@ async def test_too_many_photos_per_item_422(client: AsyncClient):
 
 
 async def test_total_photo_count_over_case_limit_422(client: AsyncClient):
-    """各商品は上限(12枚)以下でも、合計(13商品×12枚=156枚)が案件上限(150枚)を超えれば422。"""
+    """各商品は上限(12枚)以下でも、合計(26商品×12枚=312枚)が案件上限(300枚)を超えれば422。"""
     token = await _signup_user(client)
     payload = {
         **_base_case_fields(),
         "photos": [],
         "items": [
             {"name": f"item{i}", "photos": [_photo(j) for j in range(12)]}
-            for i in range(13)
+            for i in range(26)
         ],
     }
+    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
+    assert r.status_code == 422
+
+
+async def test_item_room_is_saved_and_rejects_free_text(client: AsyncClient):
+    """部屋の札は保存され、一覧にない値（自由入力）は 422 で受け付けない。"""
+    token = await _signup_user(client)
+    item = {"name": "鍋", "room": "台所", "photos": [_photo(0)]}
+    payload = {**_base_case_fields(), "photos": [], "items": [item, {"photos": [_photo(1)]}]}
+    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
+    assert r.status_code == 201, r.text
+    detail = await client.get(f"/api/v1/cases/{r.json()['id']}", headers=_auth(token))
+    assert [it["room"] for it in detail.json()["items"]] == ["台所", None]
+
+    payload["items"] = [{**item, "photos": [_photo(2)], "room": "山田太郎の部屋"}]
     r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
     assert r.status_code == 422
 

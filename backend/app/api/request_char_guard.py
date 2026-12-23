@@ -76,18 +76,18 @@ _TOO_LARGE_MESSAGE = "送信内容が大きすぎます。"
 #: イベントループを占有しうるため、上限を超えたら走査を打ち切って 413 で拒否する。
 #: 案件作成（``POST /cases``。app/core/limits.py 参照）の正規のペイロードを実測すると
 #: 2通りの数字がある（security review C3 対応。両者を区別しないと過大評価になる）:
-#: - 上限値の単純な積による上界: 1,661 ノード（``MAX_ITEMS_PER_CASE`` 30 商品 ×
-#:   （name/sort_order/photos の3キー＋商品ごとの ``MAX_PHOTOS_PER_ITEM`` 12 枚 ×2キー）
-#:   ＋ 直下 ``MAX_PHOTOS_PER_CASE`` 150 枚 ×2キー ＋ トップレベル11キー）。この構成は
-#:   写真合計が 30×12+150=510 枚になり、``CaseCreateRequest._validate_total_photo_count``
-#:   が合計 150 枚（``MAX_PHOTOS_PER_CASE``）超過で 422 にするため実際には受理されない。
-#: - 合計写真数の上限（150枚。商品ごと最低1枚必須の ``CaseItemIn.photos``
-#:   ``min_length=1`` も満たす）を加味して実際に受理される最大: 581 ノード
-#:   （トップレベル11キー＋商品30×4（items の enumerate 分＋name/sort_order/photos の
-#:   3キー）＋写真150×3（各写真リストの enumerate 分＋storage_key/sort_order の2キー。
-#:   150枚がどう配分されても写真1枚あたり3ノードは変わらない））。実測して確認済み
+#: - 上限値の単純な積による上界: 3,371 ノード（``MAX_ITEMS_PER_CASE`` 60 商品 ×
+#:   （name/room/sort_order/photos の4キー＋商品ごとの ``MAX_PHOTOS_PER_ITEM`` 12 枚 ×2キー）
+#:   ＋ 直下 ``MAX_PHOTOS_PER_CASE`` 300 枚 ×2キー ＋ トップレベル11キー）。この構成は
+#:   写真合計が 60×12+300=1,020 枚になり、``CaseCreateRequest._validate_total_photo_count``
+#:   が合計 300 枚（``MAX_PHOTOS_PER_CASE``）超過で 422 にするため実際には受理されない。
+#: - 合計写真数の上限（300枚。商品ごと最低1枚必須の ``CaseItemIn.photos``
+#:   ``min_length=1`` も満たす）を加味して実際に受理される最大: 1,211 ノード
+#:   （トップレベル11キー＋商品60×5（items の enumerate 分＋name/room/sort_order/photos の
+#:   4キー）＋写真300×3（各写真リストの enumerate 分＋storage_key/sort_order の2キー。
+#:   300枚がどう配分されても写真1枚あたり3ノードは変わらない））。実測して確認済み
 #:   （tests/test_request_char_guard.py の該当テストが両方の数字を固定する）。
-#: どちらの数字でも 10,000 は十分な余裕（上界の 1,661 に対しても約 6 倍）を持つ。
+#: どちらの数字でも 10,000 は十分な余裕（上界の 3,371 に対しても約 3 倍）を持つ。
 _MAX_INSPECTED_JSON_NODES = 10_000
 
 # 警告の種類ごとに別インスタンスにする（core/log_throttle.py の方針。1つのインスタンスを

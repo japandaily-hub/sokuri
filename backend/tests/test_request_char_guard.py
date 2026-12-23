@@ -228,9 +228,9 @@ def _case_create_top_level_kwargs() -> dict[str, object]:
 
 def test_case_create_upper_bound_payload_node_count_below_inspection_limit() -> None:
     """security review C3(b): 各上限値（MAX_ITEMS_PER_CASE・MAX_PHOTOS_PER_ITEM・
-    MAX_PHOTOS_PER_CASE）を単純に掛け合わせた「上界」は1,661ノード。この構成は
-    写真合計が 30×12+150=510 枚になり ``CaseCreateRequest._validate_total_photo_count``
-    の合計上限（150枚）を超えるため、実際には ValidationError で受理されない
+    MAX_PHOTOS_PER_CASE）を単純に掛け合わせた「上界」は3,371ノード。この構成は
+    写真合計が 60×12+300=1,020 枚になり ``CaseCreateRequest._validate_total_photo_count``
+    の合計上限（300枚）を超えるため、実際には ValidationError で受理されない
     （＝この数字は「絶対に届かない上限」であり、実際に受理される最大ではない。
     それでも ``_MAX_INSPECTED_JSON_NODES``（10,000）未満であることを固定化する）。
     """
@@ -245,6 +245,7 @@ def test_case_create_upper_bound_payload_node_count_below_inspection_limit() -> 
         "items": [
             {
                 "name": "x",
+                "room": "台所",
                 "sort_order": i,
                 "photos": [
                     {"storage_key": "x", "sort_order": j} for j in range(MAX_PHOTOS_PER_ITEM)
@@ -255,26 +256,26 @@ def test_case_create_upper_bound_payload_node_count_below_inspection_limit() -> 
     }
     node_count = _count_visited_nodes(payload)
     assert node_count < _MAX_INSPECTED_JSON_NODES
-    # 実測 1,661（2026-09-27 時点）から大きく変わっていないことを固定化する
+    # 実測 3,371（2026-12-23 時点）から大きく変わっていないことを固定化する
     # （limits.py 側の上限値を変えた際に、根拠の docstring の更新漏れに気付くため）。
-    assert node_count == 1_661
+    assert node_count == 3_371
 
     with pytest.raises(pydantic.ValidationError, match="写真の合計枚数"):
         CaseCreateRequest(**payload)
 
 
 def test_case_create_accepted_max_payload_node_count_below_inspection_limit() -> None:
-    """security review C3(b): 合計写真数の上限（150枚）と、商品ごと最低1枚必須
+    """security review C3(b): 合計写真数の上限（300枚）と、商品ごと最低1枚必須
     （``CaseItemIn.photos`` の ``min_length=1``）の両方を満たしたまま実際に
-    ``CaseCreateRequest`` のバリデーションを通過する最大構成は581ノード
-    （トップレベル11キー＋商品30×4＋写真150×3。写真1枚あたり3ノードは、
+    ``CaseCreateRequest`` のバリデーションを通過する最大構成は1,211ノード
+    （トップレベル11キー＋商品60×5＋写真300×3。写真1枚あたり3ノードは、
     直下 photos と各商品 photos のどちらに配分しても変わらないため、
     商品ごとに最低1枚を割り当てた上で残りを直下に集約する配分で実測する）。
     """
     from app.api.request_char_guard import _MAX_INSPECTED_JSON_NODES
     from app.schemas_katadzuke import CaseCreateRequest
 
-    top_level_photo_count = MAX_PHOTOS_PER_CASE - MAX_ITEMS_PER_CASE  # 120
+    top_level_photo_count = MAX_PHOTOS_PER_CASE - MAX_ITEMS_PER_CASE  # 240
     payload = {
         **_case_create_top_level_kwargs(),
         "photos": [
@@ -283,6 +284,7 @@ def test_case_create_accepted_max_payload_node_count_below_inspection_limit() ->
         "items": [
             {
                 "name": "x",
+                "room": "台所",
                 "sort_order": i,
                 "photos": [{"storage_key": "x", "sort_order": 0}],
             }
@@ -291,8 +293,8 @@ def test_case_create_accepted_max_payload_node_count_below_inspection_limit() ->
     }
     node_count = _count_visited_nodes(payload)
     assert node_count < _MAX_INSPECTED_JSON_NODES
-    # 実測 581（2026-09-27 時点）から大きく変わっていないことを固定化する。
-    assert node_count == 581
+    # 実測 1,211（2026-12-23 時点）から大きく変わっていないことを固定化する。
+    assert node_count == 1_211
 
     request = CaseCreateRequest(**payload)
     total_photos = len(request.photos) + sum(len(item.photos) for item in request.items)

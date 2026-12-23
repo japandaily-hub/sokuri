@@ -201,3 +201,14 @@
 .create-page .leave-modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .create-page .leave-modal-actions .btn-flow-back,
 .create-page .leave-modal-actions .btn-flow-next { padding: 10px 18px; font-size: 15px; }
+
+/* 部屋ごとの撮影（一軒まるごとの出品） */
+.create-page .room-title { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 8px; font-family: var(--head); font-size: 16px; font-weight: 700; color: var(--navy); }
+.create-page .room-title span { font-size: 15px; font-weight: 400; color: var(--body-soft); }
+.create-page .room-label { display: block; margin-bottom: 8px; font-family: var(--head); font-size: 15px; font-weight: 700; color: var(--navy); }
+.create-page .room-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.create-page .room-chip { min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: var(--radius-s); background: var(--white); color: var(--ink); font-size: 15px; cursor: pointer; }
+.create-page .room-chip.selected { border-color: var(--blue); background: var(--pale); color: var(--blue); font-weight: 700; }
+.create-page .unshot-rooms { margin: 0 0 14px; font-size: 15px; color: var(--body-soft); }
+.create-page .shoot-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.create-page .whole-house-confirm { margin: 14px 0; }
