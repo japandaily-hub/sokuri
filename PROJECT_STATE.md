@@ -254,7 +254,7 @@
   user(/create,/cases)・operator(/operator)・admin(/admin)を分岐
 - 写真: POST /upload/presign → PUT /upload/{key} → GET /files/{key}（ローカルディスク、
   STORAGE_DIR。RailwayはVolume /data 必須。R2移行はstorage.pyのURL差し替えのみ）
-- AI要約: services/summary.py が vision.analyze_image を写真ごとに呼び集約。失敗時フォールバック文
+- AI: services/item_naming.py が名前の無い品物をまとめて vision.name_items に渡し、名前だけを付ける（2026-12-23 に状態判定・要約を廃止）
 - 住所統制: cases系は常にマスク。GET /transactions/{id} のみ当事者に開示（cancelled後は非開示）
 - migrationチェーン: 0001→0002→0003→0004（railway.json起動時にalembic upgrade head自動実行）
 

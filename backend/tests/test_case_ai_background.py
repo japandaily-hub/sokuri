@@ -29,7 +29,6 @@ from app.db import session as db_session_module
 from app.db.models.case import Case
 from app.db.models.operator import Operator
 from app.db.session import get_session
-from app.services import summary as summary_module
 
 
 def create_test_app(session: AsyncSession) -> FastAPI:
@@ -87,9 +86,8 @@ async def test_create_case_returns_pending_and_completes_in_background(
     r = await client.post("/api/v1/cases", json=_case_payload(), headers=_auth(token))
     assert r.status_code == 201, r.text
     created = r.json()
-    # 応答は解析を待たない。要約欄は暫定のフォールバック文で埋まっている。
+    # 応答は解析を待たない。
     assert created["ai_status"] == "pending"
-    assert created["ai_summary"]
 
     r = await client.get(f"/api/v1/cases/{created['id']}", headers=_auth(token))
     assert r.status_code == 200, r.text
@@ -102,11 +100,10 @@ async def test_ai_analysis_failure_marks_case_failed_but_keeps_case_usable(
     """解析が例外で落ちても案件は有効なまま残り、ai_status="failed" になる。"""
     token = await _signup_user(client, "ai_fail_user@example.com")
 
-    async def _boom(**_kwargs: object) -> tuple[str, list]:
+    async def _boom(_items: object) -> list[str | None]:
         raise RuntimeError("gemini exploded")
 
-    # items 経路（generate_case_ai）を失敗させる。
-    monkeypatch.setattr("app.api.v1.endpoints.cases.generate_case_ai", _boom)
+    monkeypatch.setattr("app.api.v1.endpoints.cases.suggest_item_names", _boom)
 
     payload = _case_payload(
         photos=[],
@@ -120,9 +117,8 @@ async def test_ai_analysis_failure_marks_case_failed_but_keeps_case_usable(
     assert r.status_code == 200, r.text
     detail = r.json()
     assert detail["ai_status"] == "failed"
-    # 案件自体は open のまま有効で、フォールバック要約が残っている。
+    # 案件自体は open のまま有効。
     assert detail["status"] == "open"
-    assert detail["ai_summary"]
 
     row = await db_session.scalar(select(Case).where(Case.id == uuid.UUID(case_id)))
     assert row is not None
@@ -139,12 +135,12 @@ async def test_ai_analysis_respects_overall_deadline(
     """
     token = await _signup_user(client, "ai_deadline_user@example.com")
 
-    async def _slow(**_kwargs: object) -> str:
+    async def _slow(_items: object) -> list[str | None]:
         await asyncio.sleep(5)
-        return "遅すぎる要約"
+        return []
 
     monkeypatch.setattr("app.api.v1.endpoints.cases._AI_ANALYSIS_DEADLINE_SEC", 0.05)
-    monkeypatch.setattr("app.api.v1.endpoints.cases.generate_case_summary", _slow)
+    monkeypatch.setattr("app.api.v1.endpoints.cases.suggest_item_names", _slow)
 
     r = await client.post("/api/v1/cases", json=_case_payload(), headers=_auth(token))
     assert r.status_code == 201, r.text
@@ -211,15 +207,18 @@ async def test_no_db_session_is_open_during_ai_analysis(
 
     open_sessions_during_analysis: list[int] = []
 
-    async def _fake_generate_case_summary(**_kwargs: object) -> str:
+    async def _fake_suggest_item_names(items: list) -> list[str | None]:
         open_sessions_during_analysis.append(state["open"])
-        return "解析済み要約"
+        return ["ソファ" for _ in items]
 
     monkeypatch.setattr(
-        "app.api.v1.endpoints.cases.generate_case_summary", _fake_generate_case_summary
+        "app.api.v1.endpoints.cases.suggest_item_names", _fake_suggest_item_names
     )
 
-    r = await client.post("/api/v1/cases", json=_case_payload(), headers=_auth(token))
+    payload = _case_payload(
+        photos=[], items=[{"photos": [{"storage_key": f"{uuid.uuid4().hex}.jpg"}]}]
+    )
+    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
     assert r.status_code == 201, r.text
     case_id = r.json()["id"]
 
@@ -234,7 +233,7 @@ async def test_no_db_session_is_open_during_ai_analysis(
     r = await client.get(f"/api/v1/cases/{case_id}", headers=_auth(token))
     assert r.status_code == 200, r.text
     assert r.json()["ai_status"] == "done"
-    assert r.json()["ai_summary"] == "解析済み要約"
+    assert r.json()["items"][0]["ai_detected_name"] == "ソファ"
 
 
 async def test_item_analysis_results_are_written_back_after_session_reopen(
@@ -247,25 +246,20 @@ async def test_item_analysis_results_are_written_back_after_session_reopen(
     """
     token = await _signup_user(client, "ai_item_writeback_user@example.com")
 
-    async def _fake_generate_case_ai(*, items, **_kwargs: object):
-        return "商品つき要約", [
-            summary_module.ItemAnalysisResult(
-                ai_detected_name=f"検出_{item.name}",
-                ai_condition=None,
-                ai_summary=f"要約_{item.name}",
-            )
-            for item in items
-        ]
+    async def _fake_suggest_item_names(items: list) -> list[str | None]:
+        return [f"検出_{item.photo_refs[0][0]}" for item in items]
 
     monkeypatch.setattr(
-        "app.api.v1.endpoints.cases.generate_case_ai", _fake_generate_case_ai
+        "app.api.v1.endpoints.cases.suggest_item_names", _fake_suggest_item_names
     )
 
+    keys = [f"{uuid.uuid4().hex}.jpg" for _ in range(3)]
     payload = _case_payload(
         photos=[],
         items=[
-            {"name": "冷蔵庫", "photos": [{"storage_key": f"{uuid.uuid4().hex}.jpg"}]},
-            {"name": "洗濯機", "photos": [{"storage_key": f"{uuid.uuid4().hex}.jpg"}]},
+            {"name": None, "photos": [{"storage_key": keys[0]}]},
+            {"name": "洗濯機", "photos": [{"storage_key": keys[1]}]},
+            {"name": None, "photos": [{"storage_key": keys[2]}]},
         ],
     )
     r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
@@ -275,9 +269,12 @@ async def test_item_analysis_results_are_written_back_after_session_reopen(
     assert r.status_code == 200, r.text
     detail = r.json()
     assert detail["ai_status"] == "done"
-    assert detail["ai_summary"] == "商品つき要約"
-    detected = {it["name"]: it["ai_detected_name"] for it in detail["items"]}
-    assert detected == {"冷蔵庫": "検出_冷蔵庫", "洗濯機": "検出_洗濯機"}
+    # 出品者の名前がある品物には書かない。
+    assert [(it["name"], it["ai_detected_name"]) for it in detail["items"]] == [
+        (None, f"検出_{keys[0]}"),
+        ("洗濯機", None),
+        (None, f"検出_{keys[2]}"),
+    ]
 
 
 # ──────────────── H-1: 冪等キー ────────────────
@@ -459,7 +456,6 @@ async def test_user_case_list_is_not_paginated(client: AsyncClient):
     r = await client.get("/api/v1/cases?limit=1", headers=_auth(token))
     assert r.status_code == 200, r.text
     assert len(r.json()) == 3
-    assert summary_module.build_fallback_summary is summary_module._fallback_summary
 
 
 # ──────────────── H2: pending 放置の回収（r6-review） ────────────────
@@ -472,8 +468,7 @@ async def test_get_and_list_reap_stale_pending_case_to_failed(
 
     BackgroundTasks が失われて誰も ai_status を更新しない状況（デプロイ・OOM 等）を
     再現するため、_run_case_ai_analysis 自体を no-op に差し替えて ai_status="pending"
-    のまま作成する。フォールバック要約（作成時に必ず書かれる）は failed になっても
-    消えないことも合わせて確認する。
+    のまま作成する。
     """
     from app.api.v1.endpoints import cases as cases_module
 
@@ -487,8 +482,6 @@ async def test_get_and_list_reap_stale_pending_case_to_failed(
     assert r.status_code == 201, r.text
     case_id = r.json()["id"]
     assert r.json()["ai_status"] == "pending"
-    fallback_summary = r.json()["ai_summary"]
-    assert fallback_summary
 
     # 作成から10分超に見せかける（_AI_STALE_PENDING_WINDOW=10分）。
     row = await db_session.scalar(select(Case).where(Case.id == uuid.UUID(case_id)))
@@ -500,9 +493,8 @@ async def test_get_and_list_reap_stale_pending_case_to_failed(
     assert r.status_code == 200, r.text
     detail = r.json()
     assert detail["ai_status"] == "failed"
-    # 案件自体は有効なまま、作成時のフォールバック要約が残っている。
+    # 案件自体は有効なまま残る。
     assert detail["status"] == "open"
-    assert detail["ai_summary"] == fallback_summary
 
     row = await db_session.scalar(select(Case).where(Case.id == uuid.UUID(case_id)))
     assert row is not None
@@ -525,7 +517,6 @@ async def test_get_and_list_reap_stale_pending_case_to_failed(
     assert r.status_code == 200, r.text
     listed = next(c for c in r.json() if c["id"] == case_id2)
     assert listed["ai_status"] == "failed"
-    assert listed["ai_summary"]
 
 
 async def test_startup_sweep_reaps_only_stale_pending_cases(

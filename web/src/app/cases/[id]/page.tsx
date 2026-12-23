@@ -18,7 +18,7 @@ import { formatJstDateTime } from "@/lib/datetime";
 import { formatVisitSchedule } from "@/lib/categories";
 import { jstTodayIso } from "@/lib/visit-slots";
 import "./case-detail.css";
-import { CASE_PROGRESS_STEPS, buildHousingAttributes, resolveBidListState, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit, meaningfulCaseSummary } from "@/lib/case-detail-view";
+import { CASE_PROGRESS_STEPS, buildHousingAttributes, resolveBidListState, caseProgressStep, caseProgressStepState, isCaseIdFormat, isCompletionBeforeVisit } from "@/lib/case-detail-view";
 import { formatPurposeLabel } from "@/lib/case-labels";
 import { CASE_PHOTO_LIMIT, ITEM_PHOTO_LIMIT } from "@/lib/rooms";
 import {
@@ -162,6 +162,8 @@ export default function UserCaseDetailPage() {
   const [busyOps, setBusyOps] = useState<Set<string>>(new Set());
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
+  /** 編集を始めたときの名前（触ったかどうかの判定用）。 */
+  const [editNameInitial, setEditNameInitial] = useState("");
   const [editCondition, setEditCondition] = useState<string>("unknown");
   const [editDescription, setEditDescription] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
@@ -193,9 +195,11 @@ export default function UserCaseDetailPage() {
 
   function startEditItem(item: CaseItemOut) {
     setEditingItemId(item.id);
-    setEditName(item.name ?? item.ai_detected_name ?? "");
-    setEditCondition(item.user_condition ?? item.ai_condition ?? "unknown");
-    setEditDescription(item.user_description ?? item.ai_summary ?? "");
+    const currentName = item.name ?? item.ai_detected_name ?? "";
+    setEditName(currentName);
+    setEditNameInitial(currentName);
+    setEditCondition(item.user_condition ?? "unknown");
+    setEditDescription(item.user_description ?? "");
     setEditError(null);
   }
 
@@ -214,8 +218,10 @@ export default function UserCaseDetailPage() {
         caseId,
         item.id,
         {
-          name: editName.trim() || null,
-          user_condition: editCondition,
+          // 名前に触っていなければ、編集中に自動で付いた名前を消さないよう最新の値を送る。
+          name: (editName === editNameInitial ? (item.name ?? item.ai_detected_name) : editName.trim()) || null,
+          // 「不明」は書かれていないのと同じなので、未設定として保存する。
+          user_condition: editCondition === "unknown" ? null : editCondition,
           user_description: editDescription.trim() || null,
         },
         token,
@@ -224,40 +230,6 @@ export default function UserCaseDetailPage() {
       setEditingItemId(null);
     } catch (e) {
       setEditError(toDisplayMessage(e, "保存に失敗しました"));
-    } finally {
-      endOp(key);
-    }
-  }
-
-  /** 編集内容を破棄し、AI推定値（ai_condition/ai_summary）へ戻す。商品名は変更しない。 */
-  function resetEditItemToAi(item: CaseItemOut) {
-    if (!token || isItemBusy(item.id)) return;
-    openConfirm({
-      title: "自動で付けた内容に戻しますか？",
-      message: "状態・説明を編集した内容を破棄して、写真から自動で付けた内容に戻しますか？",
-      confirmLabel: "リセットする",
-      errorFallback: "リセットに失敗しました",
-      onConfirm: () => performResetEditItemToAi(item),
-    });
-  }
-
-  async function performResetEditItemToAi(item: CaseItemOut) {
-    if (!token || isItemBusy(item.id)) return;
-    const key = `item:${item.id}:reset`;
-    beginOp(key);
-    setEditError(null);
-    try {
-      await updateCaseItem(
-        caseId,
-        item.id,
-        {
-          name: editName.trim() || null,
-          user_condition: null,
-          user_description: null,
-        },
-        token,
-      );
-      setEditingItemId(null);
     } finally {
       endOp(key);
     }
@@ -836,15 +808,12 @@ export default function UserCaseDetailPage() {
               const item = album.id ? (caseData.items?.find((it) => it.id === album.id) ?? null) : null;
               const isEditing = item != null && editingItemId === item.id;
               const isSavingItem = item != null && busyOps.has(`item:${item.id}:save`);
-              const isResettingItem = item != null && busyOps.has(`item:${item.id}:reset`);
               const isDeletingItem = item != null && busyOps.has(`item:${item.id}:delete`);
               const isUploadingItem = item != null && busyOps.has(`item:${item.id}:upload`);
               const itemAnyBusy = item != null && isItemBusy(item.id);
-              // AI推定値そのものが無ければ「AI推定に戻す」を出しても戻す先が無いため無効化する。
-              const hasAiFallback = item != null && (item.ai_condition != null || item.ai_summary != null);
               // 折りたたみ中でも、編集中の品物は隠さない。
               const isFolded = albumIndex >= CD_ITEMS_PREVIEW && !itemsExpanded && !isEditing;
-              const summary = meaningfulCaseSummary(album.description);
+              const description = album.description?.trim();
 
               return (
                 <li key={album.id ?? "unassigned"} className="cd-item" hidden={isFolded}>
@@ -856,7 +825,8 @@ export default function UserCaseDetailPage() {
                       <span className="cd-item__cat">{CASE_ITEM_CONDITION_LABEL[album.condition] ?? album.condition}</span>
                     ) : null}
                   </div>
-                  {summary ? <p className="cd-item__desc">{summary}</p> : null}
+                  {album.autoNamed ? <p className="cd-item__desc">写真から自動で付けた名前です。違うときや、人の名前・住所が入っているときは「編集」で直してください。</p> : null}
+                  {description ? <p className="cd-item__desc">{description}</p> : null}
 
                   {item && canEditCase ? (
                     <div className="cd-item__tools">
@@ -941,7 +911,7 @@ export default function UserCaseDetailPage() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={isSavingItem || isResettingItem}
+                  disabled={isSavingItem}
                   onClick={() => saveEditItem(item)}
                   className={btnPrimary}
                 >
@@ -949,22 +919,12 @@ export default function UserCaseDetailPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={isSavingItem || isResettingItem}
+                  disabled={isSavingItem}
                   onClick={cancelEditItem}
                   className={btnSecondary}
                 >
                   編集をやめる
                 </button>
-                {hasAiFallback ? (
-                  <button
-                    type="button"
-                    disabled={isSavingItem || isResettingItem}
-                    onClick={() => resetEditItemToAi(item)}
-                    className="inline-flex items-center text-[15px] font-semibold text-kdz-bodysoft hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isResettingItem ? "リセット中…" : "自動で付けた内容に戻す"}
-                  </button>
-                ) : null}
               </div>
             </div>
           ) : null}
@@ -1044,22 +1004,13 @@ export default function UserCaseDetailPage() {
         <div className="mt-4 flex items-center gap-2 rounded-kdz bg-kdz-pale p-4" role="status">
           <Spinner className="h-4 w-4 text-brand-600" />
           <p className="text-[15px] leading-relaxed text-kdz-body">
-            写真をもとに品物の説明を作っています（通常1〜2分）。この画面は自動で更新されます。
+            写真をもとに品物の名前を付けています（通常1〜2分）。この画面は自動で更新されます。
           </p>
         </div>
       ) : caseData.ai_status === "failed" ? (
         <div className="mt-4 rounded-kdz bg-kdz-pale p-4">
           <p className="text-[15px] leading-relaxed text-kdz-body">
-            品物の説明を自動で作れませんでした。写真と入力内容で入札を受け付けます。
-          </p>
-        </div>
-      ) : meaningfulCaseSummary(caseData.ai_summary) ? (
-        <div className="mt-4 rounded-kdz bg-kdz-pale p-4">
-          <p className="text-[15px] font-semibold text-kdz-bodysoft">
-            品物の説明（業者に表示されます）
-          </p>
-          <p className="mt-1.5 text-[15px] leading-relaxed text-kdz-body">
-            {meaningfulCaseSummary(caseData.ai_summary)}
+            品物の名前を自動で付けられませんでした。写真と入力内容で入札を受け付けます。
           </p>
         </div>
       ) : null}

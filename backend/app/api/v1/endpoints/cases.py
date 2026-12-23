@@ -56,24 +56,15 @@ from app.schemas_katadzuke import (
 from app.services import notify_dispatch, storage
 from app.services.case_lock import lock_case_row
 from app.services.case_view import build_case_masked_out
-from app.services.summary import (
-    ItemAnalysisInput,
-    ItemAnalysisResult,
-    MAX_PHOTOS_FOR_AI,
-    build_fallback_summary,
-    generate_case_ai,
-    generate_case_summary,
-    photo_url_for_ai,
-)
+from app.services.item_naming import ItemNamingInput, suggest_item_names
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-#: AI 解析（BackgroundTasks 側）の全体デッドライン（秒）。summary.py の1枚あたり
-#: タイムアウト（25秒）× 逐次実行の積み上げで最悪約200秒かかりうるため、案件単位で
-#: 上限を切る（r6-verify-backend の実測値。超過時は ai_status="failed" に落とし、
-#: 案件自体は作成時のフォールバック要約付きで有効なまま残す）。
+#: AI 解析（BackgroundTasks 側）の全体デッドライン（秒）。通常は item_naming.py の
+#: 上限（100秒）が先に効き、付いた名前だけを使う。ここは最後の歯止め（超過時は
+#: ai_status="failed" に落とし、案件自体は有効なまま残す）。
 _AI_ANALYSIS_DEADLINE_SEC = 120
 
 #: 業者向け案件一覧の既定件数／上限（r6 M-5。応答形状は list のまま変えない）。
@@ -180,13 +171,9 @@ class _CaseAnalysisInput:
     よう、プリミティブへ写し取ってから渡す。
     """
 
-    purpose: str
-    housing_type: str | None
-    floor_plan: str | None
     #: ``item_inputs`` と同順の CaseItem.id（書き戻し時の突き合わせキー）。
     item_ids: list[uuid.UUID]
-    item_inputs: list[ItemAnalysisInput]
-    ungrouped_refs: list[tuple[str, str | None]]
+    item_inputs: list[ItemNamingInput]
 
 
 async def _load_case_analysis_input(case_id: uuid.UUID) -> _CaseAnalysisInput | None:
@@ -196,79 +183,48 @@ async def _load_case_analysis_input(case_id: uuid.UUID) -> _CaseAnalysisInput | 
         case = await session.scalar(
             select(Case)
             .where(Case.id == case_id)
-            .options(
-                selectinload(Case.photos),
-                selectinload(Case.items).selectinload(CaseItem.photos),
-            )
+            .options(selectinload(Case.items).selectinload(CaseItem.photos))
         )
         if case is None:
             return None
         return _CaseAnalysisInput(
-            purpose=case.purpose,
-            housing_type=case.housing_type,
-            floor_plan=case.floor_plan,
             item_ids=[item.id for item in case.items],
             item_inputs=[
-                ItemAnalysisInput(
+                ItemNamingInput(
                     name=item.name,
                     photo_refs=[(p.storage_key, p.url) for p in item.photos],
-                    room=item.room,
                 )
                 for item in case.items
-            ],
-            ungrouped_refs=[
-                (p.storage_key, p.url) for p in case.photos if p.case_item_id is None
             ],
         )
 
 
-async def _analyze_case(
-    payload: _CaseAnalysisInput,
-) -> tuple[str, list[ItemAnalysisResult]]:
-    """[2/3] DB セッションを一切持たずに AI 解析だけを行う（r7 H-1 の核心）。
+async def _analyze_case(payload: _CaseAnalysisInput) -> list[str | None]:
+    """[2/3] DB セッションを一切持たずに品物の名前づけだけを行う（r7 H-1 の核心）。
 
     この関数の実行中、本タスクがプールから借りている接続は 0 本であることが不変条件
     （``tests/test_case_ai_background.py`` の
     ``test_no_db_session_is_open_during_ai_analysis`` が回帰を検知する）。
     """
     async with asyncio.timeout(_AI_ANALYSIS_DEADLINE_SEC):
-        if payload.item_inputs:
-            return await generate_case_ai(
-                purpose=payload.purpose,
-                housing_type=payload.housing_type,
-                floor_plan=payload.floor_plan,
-                items=payload.item_inputs,
-                ungrouped_refs=payload.ungrouped_refs,
-            )
-        # レガシー（items無し）経路: generate_case_summary の既存契約（解決済み
-        # 文字列のリストを渡す）は温存する。解析対象は先頭 MAX_PHOTOS_FOR_AI 枚
-        # のみのため、その分だけを base64 化する。
-        resolved_refs: list[str] = []
-        for storage_key, url in payload.ungrouped_refs[:MAX_PHOTOS_FOR_AI]:
-            ref = await photo_url_for_ai(storage_key, url)
-            if ref is not None:
-                resolved_refs.append(ref)
-        ai_summary = await generate_case_summary(
-            purpose=payload.purpose,
-            housing_type=payload.housing_type,
-            floor_plan=payload.floor_plan,
-            photo_urls=resolved_refs,
-        )
-        return ai_summary, []
+        return await suggest_item_names(payload.item_inputs)
 
 
 async def _persist_case_analysis(
     case_id: uuid.UUID,
     *,
-    ai_summary: str,
     item_ids: list[uuid.UUID],
-    item_results: list[ItemAnalysisResult],
+    item_names: list[str | None],
 ) -> None:
-    """[3/3] 新しい短いセッションで解析結果を書き戻す。"""
+    """[3/3] 新しい短いセッションで、付いた名前を書き戻す。"""
     session_factory = db_session_module.get_background_session_factory()
     async with session_factory() as session:
         case = await session.scalar(
-            select(Case).where(Case.id == case_id).options(selectinload(Case.items))
+            select(Case)
+            .where(Case.id == case_id)
+            .options(selectinload(Case.items))
+            # 品物の編集・削除（case_items.py。同じ行をロックする）と重ならないようにする。
+            .with_for_update()
         )
         if case is None:
             # 解析中に削除された等（通常は到達しない）。
@@ -278,15 +234,11 @@ async def _persist_case_analysis(
             return
         # 解析中に item が増減しうる（case_items.py の追加/削除 API）ため、位置では
         # なく id で突き合わせる。
-        results_by_item_id = dict(zip(item_ids, item_results))
+        names_by_item_id = dict(zip(item_ids, item_names))
         for item in case.items:
-            result = results_by_item_id.get(item.id)
-            if result is None:
-                continue
-            item.ai_detected_name = result.ai_detected_name
-            item.ai_condition = result.ai_condition
-            item.ai_summary = result.ai_summary
-        case.ai_summary = ai_summary
+            # 解析中に出品者が名前を入れた品物には書かない。
+            if not item.name:
+                item.ai_detected_name = names_by_item_id.get(item.id) or item.ai_detected_name
         case.ai_status = CASE_AI_STATUS_DONE
         case.ai_failed_reason = None
         await session.commit()
@@ -318,8 +270,7 @@ async def _run_case_ai_analysis(case_id: uuid.UUID) -> None:
     3. ``_persist_case_analysis``: 新しい短いセッションで結果を書き戻す
 
     失敗（例外・デッドライン超過）は ``ai_status="failed"`` として記録するだけで
-    案件は有効なまま残す（``ai_summary`` には作成時に書いたフォールバック文が入って
-    いる）。通知・入札は AI 解析の成否に依存しない。
+    案件は有効なまま残す（品物は「品物 N」と表示される）。通知・入札は AI 解析の成否に依存しない。
     """
     try:
         payload = await _load_case_analysis_input(case_id)
@@ -328,13 +279,13 @@ async def _run_case_ai_analysis(case_id: uuid.UUID) -> None:
             logger.warning("cases: AI 解析対象の案件が見つかりません - case_id=%s", case_id)
             return
         try:
-            ai_summary, item_results = await _analyze_case(payload)
+            item_names = await _analyze_case(payload)
         except Exception as exc:  # noqa: BLE001 -- 解析失敗で案件を壊さない
             # 例外オブジェクトをそのまま文字列化しない（SDK 例外に画像データや
-            # リクエスト内容が含まれうる。summary._detect_photo_labels と同方針）。
+            # リクエスト内容が含まれうる。item_naming と同方針）。
             reason = f"{type(exc).__name__}: {str(exc)[:180]}"
             logger.error(
-                "cases: AI 解析に失敗（フォールバック要約のまま継続） - case_id=%s - %s",
+                "cases: AI 解析に失敗（品物の名前なしで継続） - case_id=%s - %s",
                 case_id,
                 reason,
             )
@@ -342,9 +293,8 @@ async def _run_case_ai_analysis(case_id: uuid.UUID) -> None:
             return
         await _persist_case_analysis(
             case_id,
-            ai_summary=ai_summary,
             item_ids=payload.item_ids,
-            item_results=item_results,
+            item_names=item_names,
         )
     except Exception:  # noqa: BLE001 -- BackgroundTask の外へ例外を出さない
         logger.exception("cases: AI 解析タスクが異常終了しました - case_id=%s", case_id)
@@ -456,7 +406,7 @@ async def _get_case(session: AsyncSession, case_id: uuid.UUID) -> Case:
             "description": "冪等キー一致（新規作成せず既存案件を返却・r7 M-4）",
         }
     },
-    summary="案件作成（写真 + 住居情報 + AI 要約）",
+    summary="案件作成（写真 + 住居情報 + 品物の名前づけ）",
 )
 async def create_case(
     body: CaseCreateRequest,
@@ -567,12 +517,7 @@ async def create_case(
         case.items.append(item)
 
     # AI 解析（Gemini 呼び出し）はここでは行わない。作成応答をブロックしないよう
-    # BackgroundTasks（_run_case_ai_analysis）へ出し、ここでは暫定の要約だけを埋める
-    # （解析が失敗しても案件詳細の要約欄が空にならないようにするため。従来の except
-    # フォールバックと同じ役割を、常に先に書いておく形へ移した）。
-    case.ai_summary = build_fallback_summary(
-        case.purpose, case.housing_type, case.floor_plan, len(case.photos)
-    )
+    # BackgroundTasks（_run_case_ai_analysis）へ出す。
 
     session.add(case)
     # ``session.rollback()`` は ``expire_on_commit=False`` と無関係に**全インスタンスを

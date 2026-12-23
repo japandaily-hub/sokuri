@@ -43,7 +43,6 @@ import {
   type TransactionDetail,
 } from "@/lib/katadzuke-api";
 import { jstTodayIso } from "@/lib/visit-slots";
-import { meaningfulCaseSummary } from "@/lib/case-detail-view";
 import { ReviewComposer } from "@/components/kdz/ReviewComposer";
 import { validateReductionInput } from "@/lib/reduction-input";
 import { REVIEW_VERDICT_LABEL } from "@/lib/review-verdict";
@@ -411,13 +410,6 @@ export default function OperatorTransactionPage() {
                   <img src={photoSrc(p.url)} alt="" key={p.id} />
                 ))}
               </div>
-            </div>
-          ) : null}
-
-          {meaningfulCaseSummary(txn.case?.ai_summary) ? (
-            <div className="op-card">
-              <p className="op-ai-summary">AI要約</p>
-              <p>{meaningfulCaseSummary(txn.case?.ai_summary)}</p>
             </div>
           ) : null}
 

@@ -40,9 +40,9 @@ if TYPE_CHECKING:
 # Case.ai_status の許容値（bid.py の BID_STATUS_* と同じ命名規約）。
 #: 解析待ち（案件作成直後。BackgroundTasks が解析を開始する前）
 CASE_AI_STATUS_PENDING = "pending"
-#: 解析完了（ai_summary / CaseItem.ai_* に結果が入っている）
+#: 解析完了（CaseItem.ai_detected_name に結果が入っている）
 CASE_AI_STATUS_DONE = "done"
-#: 解析失敗（例外・デッドライン超過。ai_summary はフォールバック文のまま）
+#: 解析失敗（例外・デッドライン超過。品物の名前は付いていない）
 CASE_AI_STATUS_FAILED = "failed"
 
 
@@ -117,13 +117,13 @@ class Case(Base, TimestampMixin):
     # 二重送信防止（alembic 0035）。no_bid_reminded_at と同じ役割。
     bids_pending_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # Gemini Vision が生成した案件サマリー
+    # 以前に AI が作った案件の要約。2026-12-23 から書かず、応答にも含めない（列は残す）。
     ai_summary: Mapped[str | None] = mapped_column(Text)
 
     # AI 解析の進捗（"pending" → "done" / "failed"）。案件作成は解析を待たずに
     # commit して即応答し、解析は BackgroundTasks 内の別セッションで行うため、
     # 依頼者・フロントが「まだ解析中」を判別できる状態列が必要になる（r6 H-1/ADD-1）。
-    # "failed" でも案件自体は有効（ai_summary には作成時のフォールバック文が入る）。
+    # "failed" でも案件自体は有効（名前の無い品物は「品物 N」と表示する）。
     ai_status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="pending", server_default="pending", index=True
     )
@@ -193,6 +193,7 @@ class CaseItem(Base, TimestampMixin):
     # ItemCondition を ORM 型として再利用するが、DDL は native_enum=False
     # （pg_enum が生成する VARCHAR(32)）に固定する。Album 系の pg_enum で
     # Railway デプロイ障害が起きた記録があるため、ネイティブ ENUM 型は作らない。
+    # ai_condition / ai_summary は以前の AI の状態判定・説明。2026-12-23 から書かず、応答にも含めない。
     ai_condition: Mapped[ItemCondition | None] = mapped_column(pg_enum(ItemCondition))
     ai_summary: Mapped[str | None] = mapped_column(Text)
     # ユーザーが自ら編集したコンディション/説明。ai_condition/ai_summary（AI推定値）

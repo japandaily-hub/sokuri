@@ -11,7 +11,7 @@
     (c) 対象7エンドポイント × 4種の Content-Type で、本文の検証より前に 415 で
         止まり、レート制限を1件も消費しないこと（陽性対照で IP 軸が生きている
         ことも確認する）。
-    (d) 認証必須エンドポイント（/cases・/analyze）では、未認証の要求がこのゲート
+    (d) 認証必須エンドポイント（/cases）では、未認証の要求がこのゲート
         にもレート制限にも到達しないこと。ゲート対象外の login（失敗のみカウント）
         でも、JSON 以外の本文が失敗として数えられないこと。
     (e) 「``require_json_body`` を ``RateLimitGuard`` より前に置く」という配置規約
@@ -349,12 +349,6 @@ def _gate_target_endpoints() -> list[_GateTargetEndpoint]:
             },
             needs_auth=True,
         ),
-        _GateTargetEndpoint(
-            "analyze",
-            "/api/v1/analyze",
-            {"base_image": "data:image/png;base64,iVBORw0KGgo="},
-            needs_auth=True,
-        ),
     ]
 
 
@@ -436,7 +430,7 @@ class TestPerEndpointGateBeforeCounting:
         assert len(store) == 1
 
 
-# ──────────────────────────── (d) 未認証は数えない（/cases・/analyze） ────────────────────────────
+# ──────────────────────────── (d) 未認証は数えない（/cases） ────────────────────────────
 
 
 class TestUnauthenticatedRequestsAreNotCounted:
@@ -453,9 +447,8 @@ class TestUnauthenticatedRequestsAreNotCounted:
                     "items": [],
                 },
             ),
-            ("/api/v1/analyze", {"base_image": "data:image/png;base64,iVBORw0KGgo="}),
         ],
-        ids=["cases", "analyze"],
+        ids=["cases"],
     )
     async def test_unauthenticated_and_invalid_token_never_count(
         self,
@@ -573,7 +566,7 @@ _STRUCTURAL_CHECK_CONFIG = RateLimitConfig(
     operator_application_ip=_STRUCTURAL_CHECK_RULE,
 )
 
-#: 空振り防止: この7本が必ず検査対象（IP軸・count_all・本文あり）に入ること。
+#: 空振り防止: この6本が必ず検査対象（IP軸・count_all・本文あり）に入ること。
 _EXPECTED_GATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/api/v1/auth/signup"),
@@ -582,12 +575,11 @@ _EXPECTED_GATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/contact"),
         ("POST", "/api/v1/operator-applications"),
         ("POST", "/api/v1/cases"),
-        ("POST", "/api/v1/analyze"),
     }
 )
 
-#: 空振り防止: 認証規則の検査対象にこの2本が必ず入ること。
-_EXPECTED_AUTH_CHECKED_PATHS: frozenset[str] = frozenset({"/api/v1/cases", "/api/v1/analyze"})
+#: 空振り防止: 認証規則の検査対象にこの1本が必ず入ること。
+_EXPECTED_AUTH_CHECKED_PATHS: frozenset[str] = frozenset({"/api/v1/cases"})
 
 
 #: 本文を持たないのが正常なメソッド（本文なしの IP 軸・全件カウントを許す）。

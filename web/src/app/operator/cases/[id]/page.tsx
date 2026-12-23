@@ -33,7 +33,6 @@ import {
   validateBidInput,
 } from "@/lib/bid-input";
 import { DisclosureNotice } from "@/components/kdz/DisclosureNotice";
-import { meaningfulCaseSummary } from "@/lib/case-detail-view";
 import {
   BID_STATUS_LABEL,
   CASE_ITEM_CONDITION_LABEL,
@@ -386,6 +385,7 @@ export default function OperatorCaseDetailPage() {
               ) : (
                 <h2>お預かりしている写真</h2>
               )}
+              {album.autoNamed ? <p className="op-album-summary">写真からAIが付けた名前です。品物は写真でお確かめください。</p> : null}
               {album.description ? <p className="op-album-summary">{album.description}</p> : null}
               <div className="op-photo-grid">
                 {album.photos.map((p) => (
@@ -405,13 +405,6 @@ export default function OperatorCaseDetailPage() {
               </div>
             </div>
           ))}
-
-          {meaningfulCaseSummary(caseData.ai_summary) ? (
-            <div className="op-card">
-              <p className="op-ai-summary">AI要約</p>
-              <p>{meaningfulCaseSummary(caseData.ai_summary)}</p>
-            </div>
-          ) : null}
 
           {/* ===== 入札フォーム / 自社入札状況 ===== */}
           {bidDone ? (

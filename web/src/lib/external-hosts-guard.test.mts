@@ -163,7 +163,7 @@ describe("外部ホストと /privacy 第5条の一致（M-1）", () => {
 
   it("Gemini を「業務の委託」と断定しない（H-1。区分は弁護士確認前の暫定表記）", () => {
     assert.equal(privacyBody.includes("外部サービスの利用（業務の委託）"), false);
-    assert.ok(privacyBody.includes("Gemini API に、品物の写真（位置情報などは除去済み）を送信します"));
+    assert.ok(privacyBody.includes("Gemini API に、名前の無い品物の写真（位置情報などは除去済み）を送信し"));
     assert.ok(privacyBody.includes("弁護士の確認前の暫定表記"));
   });
 });

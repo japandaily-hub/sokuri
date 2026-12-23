@@ -23,10 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.router import api_router
 from app.core.security import hash_password
 from app.db.models.case import CaseItem, CasePhoto
-from app.db.models.enums import CategoryTier, ItemCondition
 from app.db.session import get_session
-from app.services import summary as summary_module
-from app.services.vision import VisionResult
+from app.services import item_naming as naming
 
 
 def create_test_app(session: AsyncSession) -> FastAPI:
@@ -156,25 +154,6 @@ def _base_case_fields() -> dict:
         "housing_type": "マンション",
         "floor_plan": "2LDK",
     }
-
-
-def _vision_result(
-    *,
-    detected_name: str = "テスト品目",
-    detected_category_label: str | None = None,
-    initial_condition: ItemCondition = ItemCondition.GOOD,
-    attributes: dict | None = None,
-) -> VisionResult:
-    return VisionResult(
-        detected_name=detected_name,
-        detected_category_label=detected_category_label,
-        category_tier=CategoryTier.LOW_VALUE_DAILY,
-        initial_condition=initial_condition,
-        condition_confidence=0.9,
-        attributes=attributes or {},
-        base_market_price_jpy=0,
-        image_object_key="dummy-key",
-    )
 
 
 # ──────────────────────────── 1. items ネスト作成 ────────────────────────────
@@ -312,22 +291,12 @@ async def test_legacy_case_without_items_returns_empty_items_list(client: AsyncC
     assert case["items"] == []
     assert case["item_count"] == 0
     assert case["photo_count"] == 2
-    # AI解析はBackgroundTasks化されたため（r6 H-1）、作成応答の時点では暫定の
-    # フォールバック要約（案件の実写真枚数=2 で生成）が入る。
     assert case["ai_status"] == "pending"
-    assert case["ai_summary"].startswith("利用目的: 遺品整理。")
-    assert "写真 2 枚" in case["ai_summary"]
 
-    # 解析完了後は既存フォーマット（generate_case_summary のフォールバック文）に
-    # 差し替わる。storage_key に対応する実ファイルが存在しないため photo_url_for_ai は
-    # None を返し、AI解析対象0枚として扱われる（既存の写真アップロード無しテストと
-    # 同じ挙動。photo_count（案件全体の実写真枚数=2）とは別概念であることに注意）。
+    # 名前を付ける品物が無いので、AI を呼ばずに完了になる。
     r = await client.get(f"/api/v1/cases/{case['id']}", headers=_auth(token))
     assert r.status_code == 200, r.text
-    analyzed = r.json()
-    assert analyzed["ai_status"] == "done"
-    assert analyzed["ai_summary"].startswith("利用目的: 遺品整理。")
-    assert "写真 0 枚" in analyzed["ai_summary"]
+    assert r.json()["ai_status"] == "done"
 
 
 # ──────────────────────────── 6. 商品削除のカスケード ────────────────────────────
@@ -394,21 +363,21 @@ async def test_cross_case_item_reference_rejected_by_composite_fk(
     await db_session.rollback()
 
 
-# ──────────────────────────── 8. Gemini呼び出し予算 ────────────────────────────
+# ──────────────────────────── 8. 品物の名前づけ ────────────────────────────
 
 
 async def _case_after_analysis(client: AsyncClient, token: str, case_id: str) -> dict:
     """AI解析（BackgroundTasks）完了後の案件詳細を取得する。
 
     r6 H-1 以降、``POST /cases`` の応答は解析を待たずに返るため（ai_status="pending"）、
-    AI 由来のフィールド（items[].ai_detected_name / ai_summary）は作成応答ではなく
+    AI が付けた名前（items[].ai_detected_name）は作成応答ではなく
     詳細取得で検証する。ASGITransport は BackgroundTasks の完了までを待つため、
     ここでのポーリングは不要（本番のフロントは pending の間ポーリングする）。
 
-    r7 M-7: 本セクションの呼び出し元は analyze_image をすべてモックで成功させるため、
+    r7 M-7: 本セクションの呼び出し元は name_items をすべてモックで成功させるため、
     期待値は "done" ちょうど。``in ("done", "failed")`` に緩めると
     ``_run_case_ai_analysis`` が丸ごと落ちても（＝解析が一切走らなくても）緑になり、
-    「毒入り検出名が保存されないこと」の検証が空振りする。
+    名前づけの検証が空振りする。
     """
     r = await client.get(f"/api/v1/cases/{case_id}", headers=_auth(token))
     assert r.status_code == 200, r.text
@@ -417,75 +386,19 @@ async def _case_after_analysis(client: AsyncClient, token: str, case_id: str) ->
     return detail
 
 
-async def test_eight_items_all_analyzed_within_budget(
+async def test_unnamed_items_get_names_and_old_ai_fields_are_gone(
     client: AsyncClient, tmp_storage, monkeypatch
 ):
-    """商品数(8)がGemini予算(8)以下の場合、Round1で全商品が必ず1回は解析される。"""
+    """名前の無い品物だけに名前が付く。状態の判定・説明・要約は応答に出ない。"""
     token = await _signup_user(client)
-    call_log: list[str] = []
-
-    async def fake_analyze_image(ref: str) -> VisionResult:
-        call_log.append(ref)
-        return _vision_result(detected_name=f"品目{len(call_log)}")
-
-    monkeypatch.setattr(summary_module, "analyze_image", fake_analyze_image)
-
-    items = [{"name": None, "photos": [_photo_with_file(tmp_storage)]} for _ in range(8)]
-    payload = {**_base_case_fields(), "photos": [], "items": items}
-    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
-    assert r.status_code == 201, r.text
-    case = await _case_after_analysis(client, token, r.json()["id"])
-
-    assert len(call_log) <= 8
-    for item in case["items"]:
-        assert item["ai_detected_name"] is not None
-
-
-async def test_ten_items_exceeds_budget_capped_at_eight_calls(
-    client: AsyncClient, tmp_storage, monkeypatch
-):
-    """商品数(10)がGemini予算(8)を超える場合、呼び出しは8回に制限される。
-
-    予算超過分の商品はAI情報なし（ai_detected_name=None）のまま残るのは設計上の
-    トレードオフであり、想定内の挙動（Round1は8商品までしか代表写真を割り当てない）。
-    """
-    token = await _signup_user(client)
-    call_log: list[str] = []
-
-    async def fake_analyze_image(ref: str) -> VisionResult:
-        call_log.append(ref)
-        return _vision_result(detected_name=f"品目{len(call_log)}")
-
-    monkeypatch.setattr(summary_module, "analyze_image", fake_analyze_image)
-
-    items = [{"name": None, "photos": [_photo_with_file(tmp_storage)]} for _ in range(10)]
-    payload = {**_base_case_fields(), "photos": [], "items": items}
-    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
-    assert r.status_code == 201, r.text
-    case = await _case_after_analysis(client, token, r.json()["id"])
-
-    assert len(call_log) <= 8
-    assert len(case["items"]) == 10
-    analyzed_count = sum(1 for it in case["items"] if it["ai_detected_name"] is not None)
-    assert analyzed_count <= 8
-
-
-# ──────────────────────────── 9. 1商品の解析失敗が他商品を巻き込まない ────────────────────────────
-
-
-async def test_one_item_analysis_failure_does_not_break_others(
-    client: AsyncClient, tmp_storage, monkeypatch
-):
-    token = await _signup_user(client)
-    ok_result = _vision_result(detected_name="生存品目")
-    mock = AsyncMock(side_effect=[RuntimeError("boom"), ok_result])
-    monkeypatch.setattr(summary_module, "analyze_image", mock)
+    mock = AsyncMock(return_value=["木製の椅子"])
+    monkeypatch.setattr(naming, "name_items", mock)
 
     payload = {
         **_base_case_fields(),
         "photos": [],
         "items": [
-            {"name": None, "photos": [_photo_with_file(tmp_storage)]},
+            {"name": "母のたんす", "photos": [_photo_with_file(tmp_storage)]},
             {"name": None, "photos": [_photo_with_file(tmp_storage)]},
         ],
     }
@@ -493,37 +406,76 @@ async def test_one_item_analysis_failure_does_not_break_others(
     assert r.status_code == 201, r.text
     case = await _case_after_analysis(client, token, r.json()["id"])
 
-    detected_names = [it["ai_detected_name"] for it in case["items"]]
-    assert "生存品目" in detected_names
-    assert case["ai_summary"] is not None
-    assert "生存品目" in case["ai_summary"]
+    assert [(it["name"], it["ai_detected_name"]) for it in case["items"]] == [
+        ("母のたんす", None),
+        (None, "木製の椅子"),
+    ]
+    mock.assert_awaited_once()
+    assert len(mock.await_args.args[0]) == 1
+    assert "ai_summary" not in case
+    assert not {"ai_condition", "ai_summary"} & set(case["items"][0])
 
 
-# ──────────────────────────── 10. 汚染されたdetected_nameのサニタイズ ────────────────────────────
-
-
-async def test_poisoned_detected_name_not_persisted(
-    client: AsyncClient, tmp_storage, monkeypatch
+async def test_ai_values_never_look_like_seller_input(
+    client: AsyncClient, db_session: AsyncSession, tmp_storage, monkeypatch
 ):
-    token = await _signup_user(client)
-    poisoned = _vision_result(detected_name="https://evil.example/phish")
-    monkeypatch.setattr(summary_module, "analyze_image", AsyncMock(return_value=poisoned))
+    """AI の名前のまま保存しても AI の名前のまま。直す前の名前・以前の AI の状態と説明は出さない。"""
+    from app.db.models.enums import ItemCondition
 
+    token = await _signup_user(client)
+    monkeypatch.setattr(naming, "name_items", AsyncMock(return_value=["山田太郎の表札"]))
     payload = {
         **_base_case_fields(),
         "photos": [],
         "items": [{"name": None, "photos": [_photo_with_file(tmp_storage)]}],
     }
     r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
-    assert r.status_code == 201, r.text
-    case = await _case_after_analysis(client, token, r.json()["id"])
+    case_id = r.json()["id"]
+    item_id = (await _case_after_analysis(client, token, case_id))["items"][0]["id"]
 
-    assert case["items"][0]["ai_detected_name"] is None
-    assert "evil.example" not in (case["ai_summary"] or "")
-    # 解析が実際に走った上で「検出名だけが落ちた」ことを担保する（r7 M-7）。解析が
-    # 例外で丸ごと落ちても ai_detected_name は None になるため、それだけでは
-    # サニタイズの検証にならない。ai_condition は VisionResult 由来で保存される。
-    assert case["items"][0]["ai_condition"] is not None
+    async def item() -> dict:
+        r = await client.get(f"/api/v1/cases/{case_id}", headers=_auth(token))
+        return r.json()["items"][0]
+
+    async def save(**body) -> dict:
+        r = await client.put(
+            f"/api/v1/cases/{case_id}/items/{item_id}", json=body, headers=_auth(token)
+        )
+        assert r.status_code == 200, r.text
+        assert r.json() == await item()
+        return r.json()
+
+    # 以前の編集画面で、AI の値がそのまま保存された品物を再現する。
+    row = await db_session.get(CaseItem, uuid.UUID(item_id))
+    row.name = "山田太郎の表札"
+    row.ai_condition = row.user_condition = ItemCondition.GOOD
+    row.ai_summary = "木製（小型）。目立つ傷なし。"
+    row.user_description = "木製(小型)。目立つ傷なし。"
+    await db_session.commit()
+    before = await item()
+    assert before["ai_detected_name"] == before["name"]  # web が AI の名前と判別できる
+    assert before["user_condition"] is None
+    assert before["user_description"] is None
+
+    # AI の名前のまま、状態だけ選んで保存する（以前の AI の値と同じでも、選んだ物は出す）。
+    saved = await save(name="山田太郎の表札", user_condition="good", user_description=None)
+    assert (saved["name"], saved["ai_detected_name"]) == (None, "山田太郎の表札")
+    assert saved["user_condition"] == "good"
+
+    # 反映前から開いていた編集画面が、AI の説明を入れたまま送ってきても保存しない。
+    await db_session.refresh(row)
+    row.ai_summary = "木製（小型）。目立つ傷なし。"
+    await db_session.commit()
+    saved = await save(
+        name="山田太郎の表札", user_condition=None, user_description="木製（小型）。目立つ傷なし。"
+    )
+    assert saved["user_description"] is None
+
+    # 名前を直すと、AI の名前は応答のどこにも残らない。空に戻しても復活しない。
+    saved = await save(name="木の表札", user_condition=None, user_description=None)
+    assert (saved["name"], saved["ai_detected_name"]) == ("木の表札", None)
+    saved = await save(name=None, user_condition=None, user_description=None)
+    assert (saved["name"], saved["ai_detected_name"]) == (None, None)
 
 
 # ──────────────────────────── 11. transactions.py の items eager load ────────────────────────────
@@ -674,37 +626,6 @@ async def test_item_with_zero_photos_rejected_422(client: AsyncClient):
     }
     r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
     assert r.status_code == 422
-
-
-# ──────────────────────────── 15. ユーザー入力名がAI検出結果として混入しないこと ────────────────────────────
-
-
-async def test_user_input_name_not_mixed_into_ai_detected_summary(
-    client: AsyncClient, tmp_storage, monkeypatch
-):
-    """CaseItem.name（ユーザー入力）は ai_summary の「AI 検出品目」欄へ、
-    AIが検出したかのように混入してはならない（security review 指摘対応）。
-    AI解析自体が失敗した（=ai_detected_nameがNoneのまま）ケースで、ユーザー
-    入力名がai_summaryに現れないことを確認する。"""
-    token = await _signup_user(client)
-    monkeypatch.setattr(
-        summary_module, "analyze_image", AsyncMock(side_effect=RuntimeError("boom"))
-    )
-    payload = {
-        **_base_case_fields(),
-        "photos": [],
-        "items": [
-            {"name": "ユーザー入力の商品名", "photos": [_photo_with_file(tmp_storage)]}
-        ],
-    }
-    r = await client.post("/api/v1/cases", json=payload, headers=_auth(token))
-    assert r.status_code == 201, r.text
-    case = r.json()
-
-    assert case["items"][0]["name"] == "ユーザー入力の商品名"
-    assert case["items"][0]["ai_detected_name"] is None
-    assert "ユーザー入力の商品名" not in (case["ai_summary"] or "")
-    assert "AI 検出品目" not in (case["ai_summary"] or "")
 
 
 # ──────────────────────────── 16. 入札の同時実行下でのDB制約違反は409（500にならない） ────────────────────────────

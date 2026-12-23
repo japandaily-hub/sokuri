@@ -1,23 +1,20 @@
 """Gemini へ送る画像の単一の関門（vision.analyze_image）でメタデータを除く回帰テスト。
 
-security review Low: ``POST /api/v1/analyze`` は利用者が送った画像（data URL）を、位置情報
-（Exif の GPS 等）を含んだまま Gemini へ渡していた。案件フロー（summary.photo_url_for_ai）は
+案件フロー（item_naming.photo_url_for_ai）は
 送る前に除去済みだが、全ての Gemini 送信が通る ``analyze_image`` で除去し、MIME も申告ではなく
-実バイトから判定する。除去を保証できない画像は送らず ImageInputError（ValueError の派生。
-/analyze は 422 で固定文言を返す）にする。入力に起因しない ValueError は固定文言で返す。
+実バイトから判定する。除去を保証できない画像は送らず ImageInputError（ValueError の派生）にする。
 """
 
 from __future__ import annotations
 
 import base64
-import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.services import vision as vision_module
-from tests.test_summary_photo_metadata import (
+from tests.test_item_naming_photo_metadata import (
     _BROKEN_GPS_JPEG,
     _CLEAN_JPEG,
     _GPS_JPEG,
@@ -92,7 +89,7 @@ async def test_analyze_image_rejects_images_that_cannot_be_stripped(
     gemini: dict[str, Any], payload: bytes
 ):
     """JPEG / PNG / WebP でない画像・構造を解釈できない画像は、元のバイト列へフォールバック
-    せず ImageInputError（/analyze は 422）。Gemini は呼ばれない。"""
+    せず ImageInputError。Gemini は呼ばれない。"""
     with pytest.raises(vision_module.ImageInputError):
         await vision_module.analyze_image(_data_url(payload))
 
@@ -137,74 +134,3 @@ async def test_analyze_image_strips_png_and_webp_metadata(
 
     assert gemini["data"] == expected
     assert gemini["mime_type"] == mime_type
-
-
-def test_analyze_request_limits_base_image_length():
-    """/analyze の入力は復号後 10MB（写真アップロードと同じ上限）相当の長さまでに制限する。"""
-    from app.schemas import AnalyzeRequest
-    from app.services.storage import MAX_UPLOAD_BYTES
-
-    max_length = next(
-        m.max_length for m in AnalyzeRequest.model_fields["base_image"].metadata if hasattr(m, "max_length")
-    )
-    assert MAX_UPLOAD_BYTES * 4 // 3 <= max_length <= MAX_UPLOAD_BYTES * 4 // 3 + 1024
-
-
-# ──────────────────────────── /api/v1/analyze（エンドポイント経由） ────────────────────────────
-
-
-async def _analyze_via_api(db_session, base_image: str):
-    """実物の analyze_image を通して /analyze を呼び、応答を返す（Gemini は gemini フィクスチャで差し替え）。"""
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from app.api.v1.router import api_router
-    from app.db.session import get_session
-
-    app = FastAPI()
-
-    async def override_session():
-        yield db_session
-
-    app.dependency_overrides[get_session] = override_session
-    app.include_router(api_router, prefix="/api/v1")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        r = await client.post(
-            "/api/v1/auth/signup",
-            json={"agreed_terms": True, "email": f"analyze-{uuid.uuid4().hex[:8]}@example.com", "password": "password123", "name": "解析 太郎"},
-        )
-        assert r.status_code == 201, r.text
-        token = r.json()["access_token"]
-        return await client.post(
-            "/api/v1/analyze",
-            json={"base_image": base_image},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-
-
-async def test_analyze_endpoint_rejects_non_image_without_creating_item(db_session, gemini):
-    """画像でない入力は 422（固定文言）で、Item は作られず Gemini も呼ばれない。"""
-    from sqlalchemy import func, select
-
-    from app.db.models.item import Item
-
-    r = await _analyze_via_api(db_session, _data_url(_NOT_AN_IMAGE))
-
-    assert r.status_code == 422, r.text
-    assert r.json()["detail"] == "対応していない画像形式です（JPEG・PNG・WebP のみ）。"
-    assert await db_session.scalar(select(func.count()).select_from(Item)) == 0
-    gemini["generate_content"].assert_not_called()
-
-
-async def test_analyze_endpoint_hides_internal_value_error_messages(db_session, monkeypatch):
-    """入力に起因しない ValueError（Gemini 応答の解析失敗など）は、生のメッセージを返さず固定文言。"""
-    monkeypatch.setattr(
-        "app.api.v1.endpoints.analyze.analyze_image",
-        AsyncMock(side_effect=ValueError("internal detail: raw model output {...}")),
-    )
-
-    r = await _analyze_via_api(db_session, _data_url(_CLEAN_JPEG))
-
-    assert r.status_code == 422, r.text
-    assert r.json()["detail"] == "画像を解析できませんでした。別の写真でお試しください。"
-    assert "internal detail" not in r.text

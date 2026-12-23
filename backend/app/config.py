@@ -37,12 +37,12 @@ class Settings(BaseSettings):
     # 実APIコールで動作確認済みの安定版（gemini-3.6-flash）。
     gemini_model: str = "gemini-3.6-flash"
     # プロセス全体で共有する Gemini 呼び出しの同時実行数上限（環境変数
-    # GEMINI_MAX_CONCURRENT_CALLS）。既存の asyncio.Semaphore(3)（summary.py の
-    # _MAX_CONCURRENT_ITEM_ANALYSIS）は1リクエスト内のローカル変数に過ぎず、
+    # GEMINI_MAX_CONCURRENT_CALLS）。既存の asyncio.Semaphore(2)（item_naming.py の
+    # _MAX_CONCURRENT_CALLS）は1リクエスト内のローカル変数に過ぎず、
     # 複数ユーザーが同時アクセスした場合の「プロセス全体での」Gemini同時呼び出し
     # 数には上限が無い（無料枠のレート制限に一気に到達しうる）。本設定は
     # vision.py 側のモジュールレベル Semaphore の生成元として使用し、
-    # analyze.py 経由・summary.py 経由の両方の呼び出しを同一の上限で束ねる。
+    # analyze.py 経由・item_naming.py 経由の両方の呼び出しを同一の上限で束ねる。
     # Render Free（単一 uvicorn ワーカー）を前提に、体感速度と輻輳回避の
     # バランスから既定値 4 とする。
     gemini_max_concurrent_calls: int = 4

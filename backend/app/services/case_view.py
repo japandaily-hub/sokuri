@@ -31,7 +31,6 @@ def build_case_masked_out(case: Case) -> CaseMaskedOut:
         floor_plan=case.floor_plan,
         floor_number=case.floor_number,
         has_elevator=case.has_elevator,
-        ai_summary=case.ai_summary,
         created_at=case.created_at,
         photos=[CasePhotoOut.model_validate(p) for p in case.photos],
         items=[CaseItemOut.model_validate(item) for item in case.items],

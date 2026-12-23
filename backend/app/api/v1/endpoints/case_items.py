@@ -31,6 +31,7 @@ from app.schemas_katadzuke import (
     CasePhotoOut,
 )
 from app.services import storage
+from app.services.text_sanitize import normalize_and_strip_control_chars
 from app.services.storage import StorageUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -180,11 +181,26 @@ async def update_case_item(
     item = _get_item_or_404(case, item_id)
 
     # exclude_unset は使わず、送られたフィールドをそのまま代入する単純なPUT方式
-    # （null を明示送信すればクリアされる。設計確定済み）。ai_condition/ai_summary
-    # （AI推定値）はここでは一切触れない。
-    item.name = body.name
+    # （null を明示送信すればクリアされる。設計確定済み）。
+    # AI が付けた名前のまま保存されたら「AI の名前」のまま扱う（出品者が付けた名前として業者に
+    # 見せない）。違う名前・空にされたら AI の名前は捨てる（直す前の名前を業者に残さない）。
+    if body.name is not None and body.name == item.ai_detected_name:
+        item.name = None
+    else:
+        item.name = body.name
+        item.ai_detected_name = None
     item.user_condition = body.user_condition
-    item.user_description = body.user_description
+    # 反映前から開いていた編集画面は、AI の説明を入力欄に入れたまま送ってくる。
+    if item.ai_summary and body.user_description == normalize_and_strip_control_chars(
+        item.ai_summary
+    ):
+        item.user_description = None
+    else:
+        item.user_description = body.user_description
+    # 以前の AI の状態判定・説明は、出品者が編集した時点で捨てる（同じ値を選び直したときに、
+    # CaseItemOut が AI の値と見なして伏せないようにする）。
+    item.ai_condition = None
+    item.ai_summary = None
 
     await session.commit()
     await session.refresh(item)

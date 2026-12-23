@@ -238,9 +238,8 @@ async def test_update_item_200_updates_user_fields_without_touching_ai_fields(
     assert item["name"] == "編集後の商品名"
     assert item["user_condition"] == "good"
     assert item["user_description"] == "傷はほぼありません。"
-    # ai_condition/ai_summary（AI推定値）は不変（未解析のためNoneのまま）。
-    assert item["ai_condition"] is None
-    assert item["ai_summary"] is None
+    # AI が付けた名前は不変（未解析のためNoneのまま）。
+    assert item["ai_detected_name"] is None
 
     # 再取得しても反映されている（DB永続化の確認）。
     r2 = await client.get(f"/api/v1/cases/{case_id}", headers=_auth(token))
@@ -401,7 +400,7 @@ async def test_update_item_422_extra_field_rejected(client: AsyncClient):
 
     r = await client.put(
         f"/api/v1/cases/{case_id}/items/{item_id}",
-        json={"name": "商品", "ai_condition": "new"},  # AI推定値は編集不可のはずのフィールド
+        json={"name": "商品", "ai_detected_name": "別名"},  # AI が付けた名前は編集できない
         headers=_auth(token),
     )
     assert r.status_code == 422
