@@ -59,7 +59,7 @@ export default function TermsPage() {
           <span className="legal-head__en">TERMS</span>
           <h1>利用規約</h1>
           <p className="legal-head__meta">
-            <span className="nw-date">制定・施行：2026年4月1日</span>　<span className="nw-date">最終改定：2026年10月6日</span>
+            <span className="nw-date">制定・施行：2026年4月1日</span>　<span className="nw-date">最終改定：2026年12月23日</span>
           </p>
           {/* ラウンド4 指摘（Med・業者視点）: 本ページは着地時にユーザー利用規約のペインが
               開くため、/business の同意チェックから来た業者が「同意対象の業者利用規約」に

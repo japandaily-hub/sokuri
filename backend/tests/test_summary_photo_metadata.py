@@ -258,3 +258,25 @@ async def test_generate_case_ai_sends_only_stripped_photos_and_skips_broken_ones
     for storage_key in (broken_item_key, broken_ungrouped_key):
         assert any(f"storage_key={storage_key[:8]}..." in message for message in messages)
         assert all(storage_key not in message for message in messages)
+
+
+async def test_ai_budget_is_spread_across_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """部屋順に並ぶ品物でも、最初の部屋だけで解析の予算を使い切らない。"""
+
+    async def fake_url(storage_key: str, url: str | None) -> str:
+        return storage_key
+
+    async def fake_analyze(photo_refs: list[str]) -> tuple[str, str, str]:
+        return photo_refs[0], "", ""
+
+    monkeypatch.setattr(summary_module, "photo_url_for_ai", fake_url)
+    monkeypatch.setattr(summary_module, "analyze_item", fake_analyze)
+    rooms = ["リビング"] * 10 + ["台所"] * 10 + ["寝室"]
+    results = await summary_module._analyze_items_with_budget(
+        [
+            summary_module.ItemAnalysisInput(name=None, photo_refs=[(f"k{i}", None)], room=room)
+            for i, room in enumerate(rooms)
+        ]
+    )
+    analyzed = [i for i, r in enumerate(results) if r.ai_detected_name]
+    assert analyzed == [0, 1, 2, 3, 10, 11, 12, 20]

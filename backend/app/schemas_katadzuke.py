@@ -88,7 +88,7 @@ class UserSignupRequest(BaseModel):
 # 規約を改定したら、この値と web の USER_TERMS_VERSION（src/lib/line-consent.ts）を同じ日付に揃える。
 # クライアントからは受け取らず、同意時点でサーバーがこの値を確定させて記録する
 # （CURRENT_OPERATOR_TERMS_VERSION と同じ理由）。
-CURRENT_USER_TERMS_VERSION = "2026-10-06"
+CURRENT_USER_TERMS_VERSION = "2026-12-23"
 
 
 class UserLoginRequest(BaseModel):
@@ -587,7 +587,7 @@ CaseItemRoom = Literal[
     "リビング",
     "台所",
     "寝室",
-    "子ども部屋",
+    "個室",
     "和室",
     "洗面所・浴室",
     "玄関",

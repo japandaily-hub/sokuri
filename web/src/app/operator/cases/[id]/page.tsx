@@ -393,6 +393,8 @@ export default function OperatorCaseDetailPage() {
                   <img
                     src={photoSrc(p.url)}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     key={p.id}
                     onError={(e) => {
                       // 決定1: 写真取得が403等で失敗した場合は壊れた画像アイコンを出さず空表示にする。

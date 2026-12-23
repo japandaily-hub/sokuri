@@ -212,6 +212,7 @@ async def _load_case_analysis_input(case_id: uuid.UUID) -> _CaseAnalysisInput | 
                 ItemAnalysisInput(
                     name=item.name,
                     photo_refs=[(p.storage_key, p.url) for p in item.photos],
+                    room=item.room,
                 )
                 for item in case.items
             ],

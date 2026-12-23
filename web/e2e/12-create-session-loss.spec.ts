@@ -20,7 +20,7 @@ async function fillUntilConfirm(page: Page): Promise<void> {
   await expect(page.locator(".photo-thumb img")).toHaveCount(1, { timeout: 30_000 });
   await page.getByRole("button", { name: "次の品物を撮る" }).click();
   // 続けて撮る品物は、同じ部屋から始まる。
-  await expect(page.getByRole("heading", { name: "品物 2 の写真" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "品物の写真（2点目）" })).toBeVisible();
   await page.getByRole("button", { name: "台所" }).click();
   await page.locator('input[type="file"]').setInputFiles(PHOTO_PATH);
   await expect(page.locator(".photo-thumb img")).toHaveCount(1, { timeout: 30_000 });

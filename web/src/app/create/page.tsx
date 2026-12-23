@@ -17,7 +17,16 @@ import { Ic, type IcName } from "@/components/kdz/Icons";
 import { KdzLogo } from "@/components/kdz/Logo";
 import { useToken } from "@/components/kdz/Ui";
 import { createCase, uploadCasePhoto, toDisplayMessage, createTimeoutSignal, KdzApiError, KdzNetworkError, MAX_PHOTO_UPLOAD_BYTES } from "@/lib/katadzuke-api";
-import { ROOMS, groupByRoom, roomsNotShot, type Room } from "@/lib/rooms";
+import {
+  CASE_PHOTO_LIMIT,
+  ITEM_LIMIT,
+  ITEM_PHOTO_LIMIT,
+  ROOMS,
+  groupByRoom,
+  itemNumbers,
+  roomsNotShot,
+  type Room,
+} from "@/lib/rooms";
 import { CASE_PURPOSES } from "@/lib/case-labels";
 import { clearAllUserLocalState, userScopedStorageKey } from "@/lib/user-local-state";
 import { resolveCreateAuthAction } from "@/lib/create-session";
@@ -38,13 +47,6 @@ const PURPOSES = CASE_PURPOSES;
 const PREFECTURES = ["東京都", "神奈川県", "埼玉県", "千葉県"] as const;
 const HOUSING_TYPES = ["一戸建て", "マンション", "アパート", "その他"] as const;
 const FLOOR_PLANS = ["1R/1K", "1DK/1LDK", "2K/2DK", "2LDK", "3LDK", "4LDK以上"] as const;
-
-/** 案件全体の写真上限（items 内 + loose 合計、バックエンド契約に合わせる）。 */
-const CASE_PHOTO_LIMIT = 300;
-/** 品物1点あたりの写真上限。 */
-const ITEM_PHOTO_LIMIT = 12;
-/** 品物数の上限。 */
-const ITEM_LIMIT = 60;
 
 /** 撮影のコツ（表示のみ）。 */
 const HINT_ITEMS: { key: string; icon: IcName; label: string }[] = [
@@ -333,17 +335,18 @@ export default function CreateCasePage() {
   const currentItemIndex = mode.kind === "shoot" ? items.findIndex((it) => it.id === mode.itemId) : -1;
   const currentItem = currentItemIndex >= 0 ? items[currentItemIndex] : undefined;
 
-  function addNewItem() {
+  function addNewItem(room: Room) {
     if (items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT) return;
     const id = makeId();
-    setItems((prev) => [...prev, { id, name: "", room: currentRoom, photos: [] }]);
+    setItems((prev) => [...prev, { id, name: "", room, photos: [] }]);
     setMode({ kind: "shoot", itemId: id });
     setWholeHouseConfirmed(false);
   }
 
   /** いまの品物を仕上げて、同じ部屋の次の品物へ進む。 */
-  function shootNextItem() {
-    addNewItem();
+  function shootNextItem(room: Room) {
+    setCurrentRoom(room);
+    addNewItem(room);
     window.scrollTo({ top: 0 });
   }
 
@@ -357,6 +360,7 @@ export default function CreateCasePage() {
   }
 
   function deleteItem(itemId: string) {
+    setWholeHouseConfirmed(false);
     setItems((prev) => {
       const target = prev.find((it) => it.id === itemId);
       target?.photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
@@ -385,6 +389,7 @@ export default function CreateCasePage() {
   }
 
   function removePhotoFromItem(itemId: string, photoId: string) {
+    setWholeHouseConfirmed(false);
     setItems((prev) =>
       prev.map((it) => {
         if (it.id !== itemId) return it;
@@ -748,6 +753,7 @@ export default function CreateCasePage() {
 
   const isEmptyStep1 = items.length === 0 && loosePhotos.length === 0;
   const unshotRooms = roomsNotShot(items);
+  const numbers = itemNumbers(items);
   const looseVisible = showLooseSection || loosePhotos.length > 0;
 
   return (
@@ -899,7 +905,7 @@ export default function CreateCasePage() {
                     />
                     <figcaption>まとめ撮りのイメージ（写真はイメージです）</figcaption>
                   </figure>
-                  <button type="button" className="item-empty-cta" onClick={addNewItem}>
+                  <button type="button" className="item-empty-cta" onClick={() => addNewItem(currentRoom)}>
                     <span className="pd-ic"><Ic name="camera" /></span>
                     <span className="pd-title">＋ 最初の品物を撮影する</span>
                   </button>
@@ -922,7 +928,7 @@ export default function CreateCasePage() {
                             )}
                           </div>
                           <div className="item-card-info">
-                            <p className="item-card-name">{it.name.trim() || `品物 ${items.indexOf(it) + 1}`}</p>
+                            <p className="item-card-name">{it.name.trim() || `品物 ${numbers.get(it.id)}`}</p>
                             <p className="item-card-count">{it.photos.length} 枚</p>
                           </div>
                           <div className="item-card-actions">
@@ -946,7 +952,7 @@ export default function CreateCasePage() {
                     <button
                       type="button"
                       className="btn-add-item"
-                      onClick={addNewItem}
+                      onClick={() => addNewItem(currentRoom)}
                       disabled={isPreparing || items.length >= ITEM_LIMIT || totalPhotoCount >= CASE_PHOTO_LIMIT}
                     >
                       <Ic name="camera" />＋ 品物を追加
@@ -1019,7 +1025,7 @@ export default function CreateCasePage() {
               <button type="button" className="step1-back-link" onClick={exitShoot} disabled={isPreparing}>
                 <Ic name="arrow" style={{ transform: "rotate(180deg)" }} />一覧へ戻る
               </button>
-              <h2 className="step-title">品物 {currentItemIndex + 1} の写真</h2>
+              <h2 className="step-title">品物の写真（{currentItemIndex + 1}点目）</h2>
               <p className="step-desc">全方位・傷や汚れのアップを含めて撮影してください。写真は JPEG・PNG・WebP 形式に対応しています（iPhone で選べない場合は、設定の「カメラ」→「フォーマット」を「互換性優先」にしてください）。</p>
               <p className="shoot-hint">
                 <b>撮る順番:</b> ①明るい場所で全体 → ②傷・汚れのアップ → ③ロゴ・型番・タグ → ④付属品（箱・リモコン・充電器）。家電は電源が入った状態も1枚。
@@ -1040,6 +1046,7 @@ export default function CreateCasePage() {
                       </button>
                     ))}
                   </div>
+                  <p className="unshot-rooms">いまいる部屋を選んでください。部屋の名前は、入札前の業者にも見えます。</p>
                 </div>
                 <div className="field">
                   <label htmlFor="itemName">
@@ -1199,7 +1206,7 @@ export default function CreateCasePage() {
           {step === 3 && (
             <div>
               <h2 className="step-title">内容を確認</h2>
-              <p className="step-desc">この内容で出品します。送信すると、写真をもとに品物の説明が自動で作られ、登録業者へ公開されます。</p>
+              <p className="step-desc">この内容で出品します。送信すると、登録業者へ公開されます。一部の品物には、写真をもとにした説明が自動で付きます。品物名を入れておくと、業者に伝わりやすくなります。</p>
               <div className="form-card">
                 {[
                   [
@@ -1222,7 +1229,7 @@ export default function CreateCasePage() {
                   <ul className="confirm-item-list">
                     {groupByRoom(items).flatMap((group) => group.items).map((it) => (
                       <li key={it.id}>
-                        <span>{it.room}・{it.name.trim() || `品物 ${items.indexOf(it) + 1}`}</span>
+                        <span>{it.room}・{it.name.trim() || `品物 ${numbers.get(it.id)}`}</span>
                         <span className="confirm-item-list-count">{it.photos.length}枚</span>
                       </li>
                     ))}
@@ -1231,7 +1238,7 @@ export default function CreateCasePage() {
               )}
               <div className="hint-banner">
                 <Ic name="lock" className="hint-ic" />
-                <span>住所詳細・連絡先は業者決定まで開示されません。業者に見えるのは写真・品目・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみです。</span>
+                <span>住所詳細・連絡先は業者決定まで開示されません。業者に見えるのは写真・品目・撮った部屋・利用目的・地域（都道府県・市区町村）・住居情報などの出品内容のみです。</span>
               </div>
               <div className="hint-banner">
                 <Ic name="camera" className="hint-ic" />
@@ -1252,7 +1259,7 @@ export default function CreateCasePage() {
                   onChange={(e) => setWholeHouseConfirmed(e.target.checked)}
                   disabled={submitting}
                 />
-                <span>家の中の手放したい品物をまるごと登録し、状態がわかる写真を撮りました</span>
+                <span>家の中の手放したい品物をまるごと登録し、状態がわかる写真を撮りました。人の顔・書類・宛名は写っていません</span>
               </label>
               {submitting && (
                 <div className="hint-banner" role="status">
@@ -1284,7 +1291,7 @@ export default function CreateCasePage() {
                 <button
                   type="button"
                   className="btn-flow-next"
-                  onClick={shootNextItem}
+                  onClick={() => currentItem && shootNextItem(currentItem.room)}
                   disabled={
                     isPreparing ||
                     !currentItem ||
